@@ -1,72 +1,90 @@
-import { RefObject } from 'react'
+import type React from 'react';
+import type { RefObject } from 'react';
+
+export type TouchOutsideEventType =
+  | 'pointerdown'
+  | 'mousedown'
+  | 'mouseup'
+  | 'click'
+  | 'touchstart'
+  | 'touchend';
 
 export interface TouchOutsideOptions {
-  /** Whether the hook is enabled */
-  enabled?: boolean
-  /** The event type to listen for ('click' for web, 'touchstart' for React Native) */
-  eventType?: 'click' | 'touchstart' | 'mousedown'
+  /** Whether the hook is enabled (default: true) */
+  enabled?: boolean;
+  /** Event type(s) to listen for ('click' on web, 'touchstart' on React Native by default) */
+  eventType?: TouchOutsideEventType | TouchOutsideEventType[];
   /** Whether to capture events during the capture phase */
-  capture?: boolean
+  capture?: boolean;
   /** Whether to stop propagation when outside is detected */
-  stopPropagation?: boolean
-  /** Custom event handler for outside touches */
-  onOutside?: (event: Event) => void
-  /** Custom event handler for inside touches */
-  onInside?: (event: Event) => void
+  stopPropagation?: boolean;
+  /** Optional extra callback for outside touches */
+  onOutside?: (event: Event) => void;
+  /** Optional callback for inside touches */
+  onInside?: (event: Event) => void;
   /** Debounce delay in milliseconds */
-  debounceMs?: number
+  debounceMs?: number;
+  /** Element refs to treat as inside / ignore when clicked */
+  ignoreRefs?: Array<RefObject<HTMLElement | null>>;
+  /** CSS selector for elements that should be ignored on outside click */
+  ignoreSelector?: string;
+  /** Trigger the outside callback when the Escape key is pressed (default: false) */
+  detectEscapeKey?: boolean;
 }
 
-export interface TouchOutsideReturn {
+export interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
   /** Ref to attach to the element you want to monitor */
-  ref: RefObject<HTMLElement>
+  ref: RefObject<T | null>;
   /** Whether the last interaction was inside the element */
-  isInside: boolean
+  isInside: boolean;
   /** Whether the last interaction was outside the element */
-  isOutside: boolean
+  isOutside: boolean;
 }
 
 export interface TouchOutsideHook {
-  (callback: (event: Event) => void, options?: TouchOutsideOptions): TouchOutsideReturn
+  <T extends HTMLElement = HTMLDivElement>(
+    callback: (event: Event) => void,
+    options?: TouchOutsideOptions
+  ): TouchOutsideReturn<T>;
 }
 
 // React Native specific types
 export interface TouchOutsideNativeOptions extends Omit<TouchOutsideOptions, 'eventType'> {
   /** The event type to listen for on React Native */
-  eventType?: 'touchstart'
+  eventType?: 'touchstart' | 'touchend';
 }
 
-export interface TouchOutsideNativeReturn extends TouchOutsideReturn {
+export interface TouchOutsideNativeReturn extends Omit<TouchOutsideReturn<any>, 'ref'> {
   /** Ref to attach to the React Native element you want to monitor */
-  ref: RefObject<any>
+  ref: RefObject<any>;
 }
 
 // Component props types
 export interface TouchOutsideProps extends TouchOutsideOptions {
   /** Children to render */
-  children: React.ReactNode
+  children: React.ReactNode;
   /** CSS class name */
-  className?: string
+  className?: string;
   /** Inline styles */
-  style?: React.CSSProperties
+  style?: React.CSSProperties;
   /** Component to render as (default: 'div') */
-  as?: keyof JSX.IntrinsicElements
+  as?: keyof React.JSX.IntrinsicElements;
   /** Additional props to pass to the wrapper element */
-  wrapperProps?: Record<string, any>
+  wrapperProps?: Record<string, any>;
 }
 
 export interface TouchOutsideRef {
   /** The underlying element ref */
-  element: HTMLElement | null
+  element: HTMLElement | null;
   /** Whether the last interaction was inside */
-  isInside: boolean
+  isInside: boolean;
   /** Whether the last interaction was outside */
-  isOutside: boolean
+  isOutside: boolean;
 }
 
 export interface TouchOutsideNativeProps extends Omit<TouchOutsideProps, 'as' | 'className' | 'style'> {
   /** React Native style object */
-  style?: any
+  style?: any;
   /** React Native component to render as */
-  as?: React.ComponentType<any>
+  as?: React.ComponentType<any>;
 }

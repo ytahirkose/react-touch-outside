@@ -135,12 +135,15 @@ The main hook for detecting outside interactions.
 ```tsx
 interface TouchOutsideOptions {
   enabled?: boolean              // Whether the hook is active (default: true)
-  eventType?: 'click' | 'touchstart' | 'mousedown'  // Event to listen for
+  eventType?: TouchOutsideEventType | TouchOutsideEventType[] // Event(s) to listen for
   capture?: boolean              // Use capture phase (default: false)
   stopPropagation?: boolean      // Stop event propagation (default: false)
-  onOutside?: (event: Event) => void    // Called when outside is detected
+  onOutside?: (event: Event) => void    // Optional extra callback when outside is detected
   onInside?: (event: Event) => void     // Called when inside is detected
   debounceMs?: number            // Debounce delay in milliseconds (default: 0)
+  ignoreRefs?: Array<RefObject<HTMLElement | null>> // Refs to ignore (e.g. trigger button)
+  ignoreSelector?: string        // CSS selector to ignore on outside click
+  detectEscapeKey?: boolean      // Trigger outside callback on Escape key (default: false)
 }
 ```
 

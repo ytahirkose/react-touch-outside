@@ -1,9 +1,18 @@
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { renderToString } from 'react-dom/server';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { useTouchOutside, TouchOutside, containsElement, debounce } from './index';
+import {
+  useTouchOutside,
+  useDismissableLayer,
+  TouchOutside,
+  createLayerStack,
+  defaultLayerStack,
+  containsElement,
+  debounce
+} from './index';
 import type { TouchOutsideRef } from './types';
 
 function HookHarness({
@@ -298,5 +307,267 @@ describe('react-touch-outside', () => {
       </TouchOutside>
     );
     expect(html).toContain('SSR Safe Content');
+  });
+
+  describe('layerStack & useDismissableLayer', () => {
+    it('createLayerStack manages push, remove, isTop, getDepth, size, and subscribe', () => {
+      const stack = createLayerStack();
+      const listener = vi.fn();
+      const unsub = stack.subscribe!(listener);
+
+      const a = Symbol('a');
+      const b = Symbol('b');
+      const c = Symbol('c');
+
+      expect(stack.size()).toBe(0);
+      expect(stack.getDepth(a)).toBe(0);
+      expect(stack.isTop(a)).toBe(false);
+
+      expect(stack.push(a)).toBe(1);
+      expect(stack.push(b)).toBe(2);
+      expect(stack.push(c)).toBe(3);
+      expect(stack.size()).toBe(3);
+      expect(stack.isTop(c)).toBe(true);
+      expect(stack.isTop(b)).toBe(false);
+      expect(stack.getDepth(a)).toBe(1);
+      expect(stack.getDepth(b)).toBe(2);
+      expect(stack.getDepth(c)).toBe(3);
+      expect(listener).toHaveBeenCalledTimes(3);
+
+      // Re-pushing middle layer promotes it to top without duplicating
+      expect(stack.push(a)).toBe(3);
+      expect(stack.size()).toBe(3);
+      expect(stack.isTop(a)).toBe(true);
+      expect(stack.getDepth(b)).toBe(1);
+      expect(stack.getDepth(c)).toBe(2);
+      expect(stack.getDepth(a)).toBe(3);
+
+      // Removing middle layer shifts depths cleanly
+      stack.remove(c);
+      expect(stack.size()).toBe(2);
+      expect(stack.getDepth(c)).toBe(0);
+      expect(stack.getDepth(b)).toBe(1);
+      expect(stack.getDepth(a)).toBe(2);
+      expect(stack.isTop(a)).toBe(true);
+
+      unsub();
+      stack.remove(a);
+      expect(stack.size()).toBe(1);
+      expect(listener).toHaveBeenCalledTimes(5);
+    });
+
+    function NestedStackHarness({
+      initialModal = true,
+      initialDropdown = true,
+      initialTooltip = true,
+      portalTooltip = false,
+      customStack
+    }: {
+      initialModal?: boolean;
+      initialDropdown?: boolean;
+      initialTooltip?: boolean;
+      portalTooltip?: boolean;
+      customStack?: ReturnType<typeof createLayerStack>;
+    }) {
+      const [modalOpen, setModalOpen] = useState(initialModal);
+      const [dropdownOpen, setDropdownOpen] = useState(initialDropdown);
+      const [tooltipOpen, setTooltipOpen] = useState(initialTooltip);
+
+      const modalRef = useRef<HTMLDivElement | null>(null);
+      const dropdownRef = useRef<HTMLDivElement | null>(null);
+      const tooltipRef = useRef<HTMLDivElement | null>(null);
+
+      const modalLayer = useDismissableLayer(modalRef, () => setModalOpen(false), {
+        enabled: modalOpen,
+        stack: customStack ?? true
+      });
+      const dropdownLayer = useDismissableLayer(dropdownRef, () => setDropdownOpen(false), {
+        enabled: dropdownOpen && modalOpen,
+        stack: customStack ?? true
+      });
+      const tooltipLayer = useDismissableLayer(tooltipRef, () => setTooltipOpen(false), {
+        enabled: tooltipOpen && dropdownOpen && modalOpen,
+        stack: customStack ?? true
+      });
+
+      const tooltipNode =
+        modalOpen && dropdownOpen && tooltipOpen ? (
+          <div ref={tooltipRef} data-testid="tooltip">
+            Tooltip
+            <span data-testid="tooltip-meta">
+              {`d=${tooltipLayer.depth},top=${String(tooltipLayer.isTopLayer)}`}
+            </span>
+          </div>
+        ) : null;
+
+      return (
+        <div>
+          <div data-testid="outside-area">Outside Area</div>
+          <button data-testid="close-dropdown-btn" onClick={() => setDropdownOpen(false)}>
+            Unmount Dropdown
+          </button>
+          {modalOpen && (
+            <div ref={modalRef} data-testid="modal">
+              Modal
+              <span data-testid="modal-meta">
+                {`d=${modalLayer.depth},top=${String(modalLayer.isTopLayer)}`}
+              </span>
+              {dropdownOpen && (
+                <div ref={dropdownRef} data-testid="dropdown">
+                  Dropdown
+                  <span data-testid="dropdown-meta">
+                    {`d=${dropdownLayer.depth},top=${String(dropdownLayer.isTopLayer)}`}
+                  </span>
+                  {portalTooltip ? createPortal(tooltipNode, document.body) : tooltipNode}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    it('peels off 3-level nested Modal -> Dropdown -> Tooltip one layer per Escape press', () => {
+      render(<NestedStackHarness />);
+
+      expect(defaultLayerStack.size()).toBe(3);
+      expect(screen.getByTestId('modal-meta')).toHaveTextContent('d=1,top=false');
+      expect(screen.getByTestId('dropdown-meta')).toHaveTextContent('d=2,top=false');
+      expect(screen.getByTestId('tooltip-meta')).toHaveTextContent('d=3,top=true');
+
+      // 1st Escape closes Tooltip only
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('tooltip')).not.toBeInTheDocument();
+      expect(screen.getByTestId('dropdown')).toBeInTheDocument();
+      expect(screen.getByTestId('modal')).toBeInTheDocument();
+      expect(screen.getByTestId('dropdown-meta')).toHaveTextContent('d=2,top=true');
+      expect(defaultLayerStack.size()).toBe(2);
+
+      // 2nd Escape closes Dropdown only
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('dropdown')).not.toBeInTheDocument();
+      expect(screen.getByTestId('modal')).toBeInTheDocument();
+      expect(screen.getByTestId('modal-meta')).toHaveTextContent('d=1,top=true');
+      expect(defaultLayerStack.size()).toBe(1);
+
+      // 3rd Escape closes Modal
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('modal')).not.toBeInTheDocument();
+      expect(defaultLayerStack.size()).toBe(0);
+    });
+
+    it('dismisses only the topmost layer per outside click and handles portal child clicks cleanly', () => {
+      const isolatedStack = createLayerStack();
+      render(<NestedStackHarness portalTooltip customStack={isolatedStack} />);
+
+      expect(isolatedStack.size()).toBe(3);
+
+      // Clicking inside portal Tooltip must NOT dismiss Modal or Dropdown even though Tooltip is a portal!
+      fireEvent.click(screen.getByTestId('tooltip'));
+      expect(screen.getByTestId('modal')).toBeInTheDocument();
+      expect(screen.getByTestId('dropdown')).toBeInTheDocument();
+      expect(screen.getByTestId('tooltip')).toBeInTheDocument();
+
+      // Clicking inside Dropdown (outside Tooltip) closes ONLY Tooltip
+      fireEvent.click(screen.getByTestId('dropdown'));
+      expect(screen.queryByTestId('tooltip')).not.toBeInTheDocument();
+      expect(screen.getByTestId('dropdown')).toBeInTheDocument();
+      expect(screen.getByTestId('modal')).toBeInTheDocument();
+
+      // Clicking outside closes Dropdown next
+      fireEvent.click(screen.getByTestId('outside-area'));
+      expect(screen.queryByTestId('dropdown')).not.toBeInTheDocument();
+      expect(screen.getByTestId('modal')).toBeInTheDocument();
+
+      // Clicking outside again closes Modal
+      fireEvent.click(screen.getByTestId('outside-area'));
+      expect(screen.queryByTestId('modal')).not.toBeInTheDocument();
+      expect(isolatedStack.size()).toBe(0);
+    });
+
+    it('preserves stack order cleanly when a middle layer unmounts independently', () => {
+      function MiddleUnmountHarness({ showMiddle }: { showMiddle: boolean }) {
+        const [modalOpen, setModalOpen] = useState(true);
+        const [tooltipOpen, setTooltipOpen] = useState(true);
+
+        const modalRef = useRef<HTMLDivElement | null>(null);
+        const middleRef = useRef<HTMLDivElement | null>(null);
+        const tooltipRef = useRef<HTMLDivElement | null>(null);
+
+        const m = useDismissableLayer(modalRef, () => setModalOpen(false), { enabled: modalOpen });
+        const d = useDismissableLayer(middleRef, () => {}, { enabled: showMiddle });
+        const t = useDismissableLayer(tooltipRef, () => setTooltipOpen(false), { enabled: tooltipOpen });
+
+        return (
+          <div>
+            {modalOpen && (
+              <div ref={modalRef} data-testid="modal">
+                <span data-testid="m-depth">{`${m.depth}:${m.isTopLayer}`}</span>
+              </div>
+            )}
+            {showMiddle && (
+              <div ref={middleRef} data-testid="middle">
+                <span data-testid="d-depth">{`${d.depth}:${d.isTopLayer}`}</span>
+              </div>
+            )}
+            {tooltipOpen && (
+              <div ref={tooltipRef} data-testid="tooltip">
+                <span data-testid="t-depth">{`${t.depth}:${t.isTopLayer}`}</span>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      const { rerender } = render(<MiddleUnmountHarness showMiddle={true} />);
+      expect(screen.getByTestId('m-depth')).toHaveTextContent('1:false');
+      expect(screen.getByTestId('d-depth')).toHaveTextContent('2:false');
+      expect(screen.getByTestId('t-depth')).toHaveTextContent('3:true');
+
+      // Unmount middle layer while tooltip remains open
+      rerender(<MiddleUnmountHarness showMiddle={false} />);
+      expect(screen.queryByTestId('middle')).not.toBeInTheDocument();
+      expect(screen.getByTestId('m-depth')).toHaveTextContent('1:false');
+      expect(screen.getByTestId('t-depth')).toHaveTextContent('2:true');
+
+      // Next Escape still dismisses Tooltip first, then Modal
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('tooltip')).not.toBeInTheDocument();
+      expect(screen.getByTestId('m-depth')).toHaveTextContent('1:true');
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('modal')).not.toBeInTheDocument();
+    });
+
+    it('deduplicates mobile touchstart + click across stacked layers and supports TouchOutside stack prop', () => {
+      const onModalOutside = vi.fn();
+      const onPopoverOutside = vi.fn();
+
+      render(
+        <div>
+          <div data-testid="outside">Outside</div>
+          <TouchOutside stack enableEscape onOutside={onModalOutside}>
+            <div data-testid="layer-1">
+              <TouchOutside stack enableEscape onOutside={onPopoverOutside}>
+                <div data-testid="layer-2">Top</div>
+              </TouchOutside>
+            </div>
+          </TouchOutside>
+        </div>
+      );
+
+      const outside = screen.getByTestId('outside');
+      fireEvent.touchStart(outside);
+      fireEvent.click(outside);
+
+      // Only the top layer fires once for the single touch tap
+      expect(onPopoverOutside).toHaveBeenCalledTimes(1);
+      expect(onModalOutside).not.toHaveBeenCalled();
+
+      // Next Escape still respects top layer while layer-2 remains mounted
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onPopoverOutside).toHaveBeenCalledTimes(2);
+      expect(onModalOutside).not.toHaveBeenCalled();
+    });
   });
 });

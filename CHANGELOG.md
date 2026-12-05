@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 - 2026-12-06
+
+### Features
+- **Layer Stack Coordination (`src/layerStack.ts`):** Added `createLayerStack()`, `defaultLayerStack`, and `LayerStack` type for LIFO coordination across nested overlays.
+- **Stack Option & Escape Alias:** Added `stack?: boolean | LayerStack` and `enableEscape?: boolean` on `UseTouchOutsideOptions` / `TouchOutsideOptions` and `TouchOutsideProps` so only the topmost active layer handles outside clicks or `Escape` presses (with `stopImmediatePropagation` and mobile touch dedupe across layers).
+- **New `useDismissableLayer` Hook:** Exported `useDismissableLayer(ref, onDismiss, options?)` returning `{ isTopLayer, depth }` (defaulting `stack: true`, `enableEscape: true`).
+- **Interactive Demo & Tests:** Upgraded `demo/index.html` with a live "Nested Layer Stack (Modal -> Dropdown -> Tooltip)" playground showing depth badges (`Depth 1 -> 2 -> 3`) and added comprehensive 3-layer stack tests.
+
 ## 1.2.0 - 2026-12-05
 
 ### Improvements

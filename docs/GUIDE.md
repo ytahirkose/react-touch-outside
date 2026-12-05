@@ -1,6 +1,6 @@
 # react-touch-outside — Full Guide
 
-Complete documentation for `useTouchOutside`, `TouchOutside`, `useTouchOutsideNative`, `TouchOutsideNative`, Shadow DOM support, mobile dedupe, debouncing, and React Native integration.
+Complete documentation for `useTouchOutside`, `useDismissableLayer`, `TouchOutside`, `createLayerStack`, `defaultLayerStack`, Shadow DOM support, mobile dedupe, debouncing, and React Native integration.
 
 - **[Live Interactive Demo →](https://ytahirkose.github.io/react-touch-outside/)**
 - **[NPM Package →](https://www.npmjs.com/package/react-touch-outside)**
@@ -90,6 +90,57 @@ export function ProfileMenu() {
 | `ignoreRefs` | `Array<RefObject<HTMLElement \| null>>` | — | External trigger/portal refs excluded from outside detection |
 | `ignoreSelector` | `string` | — | CSS selector (e.g. `'[data-outside-ignore]'`) excluded safely |
 | `detectEscapeKey` | `boolean` | `false` | Trigger outside callback when pressing `Escape` |
+| `enableEscape` | `boolean` | — | Ergonomic alias for `detectEscapeKey` (overrides when provided) |
+| `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`) |
+
+---
+
+## Nested Layer Stack & `useDismissableLayer`
+
+For nested overlays such as **Modal -> Dropdown -> Tooltip**, pass `stack: true` (or a custom `createLayerStack()`) or use the `useDismissableLayer` convenience hook (which defaults `stack: true` and `enableEscape: true`):
+
+```tsx
+import { useRef, useState } from 'react';
+import { useDismissableLayer } from 'react-touch-outside';
+
+export function ModalWithDropdown() {
+  const [modalOpen, setModalOpen] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const modalRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const modalLayer = useDismissableLayer(modalRef, () => setModalOpen(false), {
+    enabled: modalOpen
+  });
+  const menuLayer = useDismissableLayer(menuRef, () => setMenuOpen(false), {
+    enabled: menuOpen
+  });
+
+  return (
+    modalOpen && (
+      <div ref={modalRef}>
+        <span>Modal Depth: {modalLayer.depth} (top: {String(modalLayer.isTopLayer)})</span>
+        <button onClick={() => setMenuOpen(true)}>Open Menu</button>
+        {menuOpen && (
+          <div ref={menuRef}>
+            Dropdown Depth: {menuLayer.depth} (top: {String(menuLayer.isTopLayer)})
+          </div>
+        )}
+      </div>
+    )
+  );
+}
+```
+
+### `LayerStack` API (`createLayerStack()` / `defaultLayerStack`)
+
+- `push(id: symbol | string): number` — Pushes or promotes `id` and returns 1-based depth.
+- `remove(id: symbol | string): void` — Removes `id` and shifts remaining depths cleanly.
+- `isTop(id: symbol | string): boolean` — Returns `true` only if `id` is currently topmost.
+- `getDepth(id: symbol | string): number` — Returns 1-based depth (`0` if not stacked).
+- `size(): number` — Current active layer count.
+- `subscribe?(listener: () => void): () => void` — Subscribe to stack push/remove changes.
 
 ---
 

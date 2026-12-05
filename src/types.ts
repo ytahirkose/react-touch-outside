@@ -1,5 +1,6 @@
 import type React from 'react';
 import type { RefObject } from 'react';
+import type { LayerStack } from './layerStack';
 
 export type TouchOutsideEventType =
   | 'pointerdown'
@@ -30,6 +31,19 @@ export interface TouchOutsideOptions {
   ignoreSelector?: string;
   /** Trigger the outside callback when the Escape key is pressed (default: false) */
   detectEscapeKey?: boolean;
+  /** Ergonomic alias for `detectEscapeKey` (overrides `detectEscapeKey` when provided) */
+  enableEscape?: boolean;
+  /** Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`, or pass a custom `LayerStack`) */
+  stack?: boolean | LayerStack;
+}
+
+export type UseTouchOutsideOptions = TouchOutsideOptions;
+
+export interface DismissableLayerReturn {
+  /** Whether this layer is currently the topmost active layer in its stack */
+  isTopLayer: boolean;
+  /** 1-based depth in the layer stack (0 when inactive/unstacked) */
+  depth: number;
 }
 
 export interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {

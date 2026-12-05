@@ -363,6 +363,48 @@
       line-height: 1.55;
       border: 1px solid var(--border);
     }
+
+    .layer-arena {
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      background: var(--surface-2);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .layer-box {
+      border-radius: 12px;
+      padding: 14px;
+      background: var(--surface);
+      border: 2px solid var(--border);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .layer-box.is-top {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .layer-box.nested-2 {
+      margin-top: 12px;
+      background: var(--surface-2);
+    }
+
+    .layer-box.nested-3 {
+      margin-top: 12px;
+      background: var(--surface);
+    }
+
+    .layer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
   </style>
 </head>
 <body>
@@ -371,13 +413,13 @@
       <div>
         <div class="brand-row">
           <h1>react-touch-outside</h1>
-          <span class="pill accent">v1.2.0</span>
-          <span class="pill info">~1.7 KB gzipped · 0 deps</span>
+          <span class="pill accent">v1.3.0</span>
+          <span class="pill info">~2.5 KB gzipped · 0 deps</span>
           <span class="pill" id="runtime-badge">Initializing...</span>
         </div>
         <p class="subtitle">
-          Detect clicks &amp; touches outside React elements with mobile <code>touchstart</code>/<code>click</code> deduplication,
-          Shadow DOM <code>composedPath()</code>, <code>ignoreRefs</code>/<code>ignoreSelector</code>, debouncing, and <code>Escape</code> support.
+          Detect clicks &amp; touches outside React elements with nested <code>LayerStack</code> coordination (<code>useDismissableLayer</code>),
+          mobile <code>touchstart</code>/<code>click</code> deduplication, Shadow DOM <code>composedPath()</code>, and <code>Escape</code> support.
         </p>
       </div>
       <div class="actions">
@@ -414,11 +456,12 @@
       ];
       if (s.useIgnoreSelector) opts.push(`ignoreSelector: '[data-outside-ignore]'`);
       if (s.debounceMs > 0) opts.push(`debounceMs: ${s.debounceMs}`);
-      return `const { ref, isInside, isOutside } = useTouchOutside(\n  (event) => setOpen(false),\n  {\n    ${opts.join(',\n    ')}\n  }\n);`;
+      return `const { ref, isInside, isOutside } = useTouchOutside(\n  (event) => setOpen(false),\n  {\n    ${opts.join(',\n    ')}\n  }\n);\n\n// Or coordinate nested Modal -> Dropdown -> Tooltip stacks:\nconst { isTopLayer, depth } = useDismissableLayer(tooltipRef, onClose);`;
     }
 
-    function mountReactApp(React, createRoot, useTouchOutside) {
-      const { useState, useRef, useEffect, createElement: h } = React;
+    function mountReactApp(React, createRoot, Lib) {
+      const { useTouchOutside, useDismissableLayer, createLayerStack } = Lib;
+      const { useState, useRef, useEffect, useMemo, createElement: h } = React;
       runtimeBadge.textContent = 'Live React 19 + dist/index.js';
       runtimeBadge.className = 'pill accent';
 
@@ -455,6 +498,180 @@
         }, []);
 
         return h('div', { ref: hostRef, className: 'shadow-slot' });
+      }
+
+      function NestedLayerStackCard({ addLog }) {
+        const layerStack = useMemo(() => createLayerStack(), []);
+        const [modalOpen, setModalOpen] = useState(true);
+        const [dropdownOpen, setDropdownOpen] = useState(true);
+        const [tooltipOpen, setTooltipOpen] = useState(true);
+
+        const modalRef = useRef(null);
+        const dropdownRef = useRef(null);
+        const tooltipRef = useRef(null);
+        const resetStackBtnRef = useRef(null);
+        const dropMiddleBtnRef = useRef(null);
+        const openNextBtnRef = useRef(null);
+
+        const ignoreRefs = [resetStackBtnRef, dropMiddleBtnRef, openNextBtnRef];
+
+        const modalLayer = useDismissableLayer(
+          modalRef,
+          () => {
+            setModalOpen(false);
+            addLog('warn', 'LayerStack: Dismissed Modal (Depth 1)');
+          },
+          { enabled: modalOpen, stack: layerStack, ignoreRefs }
+        );
+
+        const dropdownLayer = useDismissableLayer(
+          dropdownRef,
+          () => {
+            setDropdownOpen(false);
+            addLog('warn', 'LayerStack: Dismissed Dropdown (Depth 2)');
+          },
+          { enabled: modalOpen && dropdownOpen, stack: layerStack, ignoreRefs }
+        );
+
+        const tooltipLayer = useDismissableLayer(
+          tooltipRef,
+          () => {
+            setTooltipOpen(false);
+            addLog('warn', 'LayerStack: Dismissed Tooltip (Depth 3)');
+          },
+          { enabled: modalOpen && dropdownOpen && tooltipOpen, stack: layerStack, ignoreRefs }
+        );
+
+        const activeDepths = [
+          modalOpen && modalLayer.depth > 0 ? modalLayer.depth : null,
+          modalOpen && dropdownOpen && dropdownLayer.depth > 0 ? dropdownLayer.depth : null,
+          modalOpen && dropdownOpen && tooltipOpen && tooltipLayer.depth > 0 ? tooltipLayer.depth : null
+        ].filter(Boolean);
+
+        return h('section', { className: 'card', 'data-outside-ignore': 'true' },
+          h('div', { className: 'card-title' },
+            h('span', null, 'Nested Layer Stack (Modal -> Dropdown -> Tooltip)'),
+            h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
+              h('span', { className: 'pill accent' },
+                activeDepths.length > 0 ? `Depth ${activeDepths.join(' -> ')}` : 'Stack Empty (0)'
+              ),
+              h('button', {
+                ref: resetStackBtnRef,
+                type: 'button',
+                className: 'btn btn-primary',
+                onClick: () => {
+                  setModalOpen(true);
+                  setDropdownOpen(true);
+                  setTooltipOpen(true);
+                  addLog('info', 'LayerStack: Opened Modal -> Dropdown -> Tooltip (Depth 1 -> 2 -> 3)');
+                }
+              }, 'Open Full 3-Layer Stack'),
+              modalOpen && dropdownOpen && tooltipOpen && h('button', {
+                ref: dropMiddleBtnRef,
+                type: 'button',
+                className: 'btn',
+                onClick: () => {
+                  setDropdownOpen(false);
+                  addLog('info', 'LayerStack: Unmounted middle Dropdown while Tooltip stays top');
+                }
+              }, 'Unmount Middle Layer')
+            )
+          ),
+          h('p', { style: { fontSize: '0.84rem', color: 'var(--muted)', marginBottom: '12px' } },
+            'Press Escape 3 times or click the outside strip below 3 times — only the highlighted TOP LAYER dismisses per interaction.'
+          ),
+          h('div', { className: 'layer-arena' },
+            h('div', {
+              style: {
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: '1px solid var(--border)',
+                background: 'var(--surface)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+                flexWrap: 'wrap'
+              }
+            },
+              h('span', { style: { fontSize: '0.82rem', color: 'var(--muted)' } },
+                'Outside Target — click here to peel off one top layer at a time'
+              ),
+              (!modalOpen || !dropdownOpen || !tooltipOpen) && h('button', {
+                ref: openNextBtnRef,
+                type: 'button',
+                className: 'btn',
+                onClick: () => {
+                  if (!modalOpen) setModalOpen(true);
+                  else if (!dropdownOpen) setDropdownOpen(true);
+                  else setTooltipOpen(true);
+                }
+              }, !modalOpen ? 'Open Modal (Depth 1)' : !dropdownOpen ? 'Open Dropdown (Depth 2)' : 'Open Tooltip (Depth 3)')
+            ),
+            modalOpen && h('div', {
+              ref: modalRef,
+              className: `layer-box ${modalLayer.isTopLayer ? 'is-top' : ''}`
+            },
+              h('div', { className: 'layer-head' },
+                h('strong', null, 'Layer 1 · Modal'),
+                h('div', { style: { display: 'flex', gap: '6px' } },
+                  h('span', { className: 'pill info' }, `Depth ${modalLayer.depth}`),
+                  h('span', { className: `pill ${modalLayer.isTopLayer ? 'accent' : ''}` },
+                    modalLayer.isTopLayer ? 'TOP LAYER' : 'Waiting'
+                  )
+                )
+              ),
+              dropdownOpen && h('div', {
+                ref: dropdownRef,
+                className: `layer-box nested-2 ${dropdownLayer.isTopLayer ? 'is-top' : ''}`
+              },
+                h('div', { className: 'layer-head' },
+                  h('strong', null, 'Layer 2 · Dropdown'),
+                  h('div', { style: { display: 'flex', gap: '6px' } },
+                    h('span', { className: 'pill info' }, `Depth ${dropdownLayer.depth}`),
+                    h('span', { className: `pill ${dropdownLayer.isTopLayer ? 'accent' : ''}` },
+                      dropdownLayer.isTopLayer ? 'TOP LAYER' : 'Waiting'
+                    )
+                  )
+                ),
+                tooltipOpen && h('div', {
+                  ref: tooltipRef,
+                  className: `layer-box nested-3 ${tooltipLayer.isTopLayer ? 'is-top' : ''}`
+                },
+                  h('div', { className: 'layer-head' },
+                    h('strong', null, 'Layer 3 · Tooltip'),
+                    h('div', { style: { display: 'flex', gap: '6px' } },
+                      h('span', { className: 'pill info' }, `Depth ${tooltipLayer.depth}`),
+                      h('span', { className: `pill ${tooltipLayer.isTopLayer ? 'accent' : ''}` },
+                        tooltipLayer.isTopLayer ? 'TOP LAYER' : 'Waiting'
+                      )
+                    )
+                  ),
+                  h('p', { style: { fontSize: '0.8rem', color: 'var(--muted)' } },
+                    'Clicks inside here keep all 3 layers open. Escape or outside click dismisses ONLY Tooltip.'
+                  )
+                )
+              ),
+              !dropdownOpen && tooltipOpen && h('div', {
+                ref: tooltipRef,
+                className: `layer-box nested-3 ${tooltipLayer.isTopLayer ? 'is-top' : ''}`
+              },
+                h('div', { className: 'layer-head' },
+                  h('strong', null, 'Layer · Tooltip (Middle Unmounted)'),
+                  h('div', { style: { display: 'flex', gap: '6px' } },
+                    h('span', { className: 'pill info' }, `Depth ${tooltipLayer.depth}`),
+                    h('span', { className: `pill ${tooltipLayer.isTopLayer ? 'accent' : ''}` },
+                      tooltipLayer.isTopLayer ? 'TOP LAYER' : 'Waiting'
+                    )
+                  )
+                ),
+                h('p', { style: { fontSize: '0.8rem', color: 'var(--muted)' } },
+                  'Middle Dropdown unmounted cleanly — Tooltip shifted to Depth 2 and remains TOP LAYER.'
+                )
+              )
+            )
+          )
+        );
       }
 
       function Playground() {
@@ -610,6 +827,8 @@
                 )
               ),
 
+              h(NestedLayerStackCard, { addLog }),
+
               h('section', { className: 'card' },
                 h('div', { className: 'card-title' },
                   h('span', null, 'Live Event Log'),
@@ -712,6 +931,29 @@
               </div>
             </section>
             <section class="card">
+              <div class="card-title">
+                <span>Nested Layer Stack (Modal -> Dropdown -> Tooltip)</span>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <span class="pill accent" id="fb-stack-badge">Depth 1 -> 2 -> 3</span>
+                  <button type="button" class="btn btn-primary" id="fb-stack-reset">Open Full 3-Layer Stack</button>
+                </div>
+              </div>
+              <div class="layer-arena" id="fb-layer-arena">
+                <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);font-size:0.82rem;color:var(--muted);" id="fb-stack-outside">
+                  Outside Target — click here or press Escape to peel off one top layer at a time
+                </div>
+                <div class="layer-box" id="fb-l1">
+                  <div class="layer-head"><strong>Layer 1 · Modal</strong><span class="pill info" id="fb-l1-badge">Depth 1</span></div>
+                  <div class="layer-box nested-2" id="fb-l2">
+                    <div class="layer-head"><strong>Layer 2 · Dropdown</strong><span class="pill info" id="fb-l2-badge">Depth 2</span></div>
+                    <div class="layer-box nested-3 is-top" id="fb-l3">
+                      <div class="layer-head"><strong>Layer 3 · Tooltip</strong><span class="pill accent" id="fb-l3-badge">Depth 3 · TOP LAYER</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section class="card">
               <div class="card-title"><span>Live Event Log</span></div>
               <div class="log-list" id="fb-log"></div>
             </section>
@@ -803,6 +1045,41 @@
       document.getElementById('fb-esc').addEventListener('change', (e) => { state.detectEscapeKey = e.target.checked; });
       document.getElementById('fb-ignore').addEventListener('change', (e) => { state.useIgnoreSelector = e.target.checked; });
       document.getElementById('fb-autoclose').addEventListener('change', (e) => { state.autoClose = e.target.checked; });
+
+      const stackState = ['modal', 'dropdown', 'tooltip'];
+      function syncStackUI() {
+        const l1 = document.getElementById('fb-l1');
+        const l2 = document.getElementById('fb-l2');
+        const l3 = document.getElementById('fb-l3');
+        l1.style.display = stackState.includes('modal') ? 'block' : 'none';
+        l2.style.display = stackState.includes('dropdown') ? 'block' : 'none';
+        l3.style.display = stackState.includes('tooltip') ? 'block' : 'none';
+        const top = stackState[stackState.length - 1];
+        l1.classList.toggle('is-top', top === 'modal');
+        l2.classList.toggle('is-top', top === 'dropdown');
+        l3.classList.toggle('is-top', top === 'tooltip');
+        document.getElementById('fb-l1-badge').textContent = top === 'modal' ? 'Depth 1 · TOP LAYER' : 'Depth 1';
+        document.getElementById('fb-l2-badge').textContent = top === 'dropdown' ? 'Depth 2 · TOP LAYER' : 'Depth 2';
+        document.getElementById('fb-l3-badge').textContent = top === 'tooltip' ? 'Depth 3 · TOP LAYER' : 'Depth 3';
+        document.getElementById('fb-stack-badge').textContent = stackState.length
+          ? `Depth ${stackState.map((_, idx) => idx + 1).join(' -> ')}`
+          : 'Stack Empty (0)';
+      }
+      function peelTop() {
+        if (!stackState.length) return;
+        const popped = stackState.pop();
+        log(`LayerStack: Dismissed ${popped}`, 'warn');
+        syncStackUI();
+      }
+      document.getElementById('fb-stack-outside').addEventListener('click', peelTop);
+      document.getElementById('fb-stack-reset').addEventListener('click', () => {
+        stackState.splice(0, stackState.length, 'modal', 'dropdown', 'tooltip');
+        syncStackUI();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && stackState.length) peelTop();
+      });
+      syncStackUI();
     }
 
     const distEntry = window.location.pathname.includes('/demo/') ? '../dist/index.js' : './dist/index.js';
@@ -815,7 +1092,7 @@
           import('react-dom/client'),
           import(distEntry)
         ]);
-        mountReactApp(ReactMod.default || ReactMod, ReactDOMClient.createRoot, Lib.useTouchOutside);
+        mountReactApp(ReactMod.default || ReactMod, ReactDOMClient.createRoot, Lib);
       } catch {
         mountFallbackApp();
       }

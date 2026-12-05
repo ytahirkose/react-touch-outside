@@ -1,6 +1,10 @@
 # Source files
 src/
+docs/
+demo/
+_site/
 examples/
+SUMMARY.md
 *.test.*
 *.spec.*
 

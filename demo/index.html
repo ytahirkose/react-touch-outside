@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>react-touch-outside — Interactive Demo</title>
+  <meta name="description" content="Zero-dependency React hook and component for detecting outside clicks and touches with mobile dedupe, Shadow DOM composedPath, ignoreRefs, ignoreSelector, and Escape key detection." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310b981'/%3E%3Crect x='14' y='14' width='36' height='36' rx='8' fill='none' stroke='white' stroke-width='4' stroke-dasharray='6 4'/%3E%3Ccircle cx='48' cy='48' r='7' fill='white'/%3E%3C/svg%3E" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@19.1.1",
+        "react/": "https://esm.sh/react@19.1.1/",
+        "react/jsx-runtime": "https://esm.sh/react@19.1.1/jsx-runtime",
+        "react-dom": "https://esm.sh/react-dom@19.1.1",
+        "react-dom/": "https://esm.sh/react-dom@19.1.1/",
+        "react-dom/client": "https://esm.sh/react-dom@19.1.1/client"
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #111827;
+      --surface-2: #1a2234;
+      --border: #263147;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #34d399;
+      --accent-strong: #059669;
+      --accent-soft: rgba(52, 211, 153, 0.14);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.14);
+      --info: #60a5fa;
+      --info-soft: rgba(96, 165, 250, 0.14);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.14);
+      --code-bg: #070a12;
+      --shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    html[data-theme="light"] {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #059669;
+      --accent-strong: #047857;
+      --accent-soft: rgba(5, 150, 105, 0.1);
+      --warn: #d97706;
+      --warn-soft: rgba(217, 119, 6, 0.12);
+      --info: #2563eb;
+      --info-soft: rgba(37, 99, 235, 0.1);
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.1);
+      --code-bg: #0f172a;
+      --shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    .page {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 28px 20px 80px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 26px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+
+    h1 {
+      font-size: clamp(1.45rem, 2.5vw, 2.1rem);
+      font-weight: 750;
+      letter-spacing: -0.02em;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+
+    .pill.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+    .pill.info { background: var(--info-soft); border-color: transparent; color: var(--info); }
+    .pill.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+    .pill.danger { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.96rem;
+      max-width: 720px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover { border-color: var(--accent); }
+    .btn:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: var(--accent-strong);
+      border-color: var(--accent-strong);
+      color: #fff;
+    }
+
+    .btn-primary:hover { filter: brightness(1.08); }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 920px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .checks {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .check-label {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .check-label input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent-strong);
+    }
+
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.83rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .control-value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--accent);
+      font-size: 0.8rem;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-strong);
+      cursor: pointer;
+    }
+
+    .counters {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 600px) {
+      .counters { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .stat {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+
+    .stat-k {
+      font-size: 0.72rem;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .stat-v {
+      font-size: 1.2rem;
+      font-weight: 750;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin-top: 2px;
+    }
+
+    .arena {
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      background: var(--surface-2);
+      padding: 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 720px) {
+      .arena { grid-template-columns: 1fr; }
+    }
+
+    .monitored-card {
+      background: var(--surface);
+      border: 2px solid var(--accent);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .monitored-card.closed {
+      border-color: var(--border);
+      opacity: 0.85;
+    }
+
+    .shadow-slot {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    .outside-zone {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .floating-toolbar {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--accent);
+      border-radius: 999px;
+      box-shadow: var(--shadow);
+    }
+
+    .log-list {
+      max-height: 200px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+    }
+
+    .log-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    pre.code {
+      background: var(--code-bg);
+      color: #e2e8f0;
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+      overflow-x: auto;
+      line-height: 1.55;
+      border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div>
+        <div class="brand-row">
+          <h1>react-touch-outside</h1>
+          <span class="pill accent">v1.2.0</span>
+          <span class="pill info">~1.7 KB gzipped · 0 deps</span>
+          <span class="pill" id="runtime-badge">Initializing...</span>
+        </div>
+        <p class="subtitle">
+          Detect clicks &amp; touches outside React elements with mobile <code>touchstart</code>/<code>click</code> deduplication,
+          Shadow DOM <code>composedPath()</code>, <code>ignoreRefs</code>/<code>ignoreSelector</code>, debouncing, and <code>Escape</code> support.
+        </p>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="theme-btn">☀️ Light mode</button>
+        <a class="btn" href="https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md" target="_blank" rel="noreferrer">Full Guide</a>
+        <a class="btn btn-primary" href="https://github.com/ytahirkose/react-touch-outside" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </div>
+    </header>
+
+    <div id="app-root"></div>
+  </div>
+
+  <script type="module">
+    const htmlEl = document.documentElement;
+    const themeBtn = document.getElementById('theme-btn');
+    themeBtn.addEventListener('click', () => {
+      const next = htmlEl.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      htmlEl.setAttribute('data-theme', next);
+      themeBtn.textContent = next === 'dark' ? '☀️ Light mode' : '🌙 Dark mode';
+    });
+
+    const runtimeBadge = document.getElementById('runtime-badge');
+    const rootEl = document.getElementById('app-root');
+
+    function formatTime() {
+      return new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function buildSnippet(s) {
+      const opts = [
+        `enabled: ${s.enabled}`,
+        `detectEscapeKey: ${s.detectEscapeKey}`,
+        `ignoreRefs: [triggerRef]`,
+      ];
+      if (s.useIgnoreSelector) opts.push(`ignoreSelector: '[data-outside-ignore]'`);
+      if (s.debounceMs > 0) opts.push(`debounceMs: ${s.debounceMs}`);
+      return `const { ref, isInside, isOutside } = useTouchOutside(\n  (event) => setOpen(false),\n  {\n    ${opts.join(',\n    ')}\n  }\n);`;
+    }
+
+    function mountReactApp(React, createRoot, useTouchOutside) {
+      const { useState, useRef, useEffect, createElement: h } = React;
+      runtimeBadge.textContent = 'Live React 19 + dist/index.js';
+      runtimeBadge.className = 'pill accent';
+
+      function ShadowWidget({ onShadowClick }) {
+        const hostRef = useRef(null);
+        const cbRef = useRef(onShadowClick);
+        cbRef.current = onShadowClick;
+
+        useEffect(() => {
+          const host = hostRef.current;
+          if (!host || host.shadowRoot) return;
+          const shadow = host.attachShadow({ mode: 'open' });
+          const style = document.createElement('style');
+          style.textContent = `
+            .sw { display:flex; align-items:center; justify-content:space-between; gap:10px; font-family:inherit; }
+            .sw-label { font-size:12px; color:#9ca3af; }
+            button {
+              padding:6px 11px; border-radius:8px; border:1px solid #34d399;
+              background:rgba(52,211,153,0.16); color:#34d399; font-weight:600;
+              font-size:12px; cursor:pointer;
+            }
+          `;
+          const wrap = document.createElement('div');
+          wrap.className = 'sw';
+          const label = document.createElement('span');
+          label.className = 'sw-label';
+          label.textContent = 'Open ShadowRoot (composedPath)';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Shadow Click';
+          btn.addEventListener('click', () => cbRef.current());
+          wrap.append(label, btn);
+          shadow.append(style, wrap);
+        }, []);
+
+        return h('div', { ref: hostRef, className: 'shadow-slot' });
+      }
+
+      function Playground() {
+        const [isOpen, setIsOpen] = useState(true);
+        const [enabled, setEnabled] = useState(true);
+        const [detectEscapeKey, setDetectEscapeKey] = useState(true);
+        const [useIgnoreSelector, setUseIgnoreSelector] = useState(true);
+        const [autoClose, setAutoClose] = useState(true);
+        const [debounceMs, setDebounceMs] = useState(0);
+
+        const [counts, setCounts] = useState({ inside: 0, outside: 0, escape: 0, ignored: 0 });
+        const [logs, setLogs] = useState([
+          { id: 1, time: formatTime(), type: 'info', msg: 'Ready — click inside card, Shadow DOM, outside, or floating toolbar.' }
+        ]);
+
+        const triggerRef = useRef(null);
+        const outsideZoneRef = useRef(null);
+        const simBtnRef = useRef(null);
+        const logIdRef = useRef(2);
+
+        const addLog = (type, msg) => {
+          const id = logIdRef.current++;
+          setLogs((prev) => [{ id, time: formatTime(), type, msg }, ...prev].slice(0, 25));
+        };
+
+        const { ref, isInside, isOutside } = useTouchOutside(
+          (event) => {
+            const isEsc = event.type === 'keydown';
+            setCounts((c) => ({
+              ...c,
+              outside: c.outside + 1,
+              escape: isEsc ? c.escape + 1 : c.escape
+            }));
+            addLog(isEsc ? 'warn' : 'danger', isEsc ? 'Escape key closed panel (onOutside)' : `Outside ${event.type} detected`);
+            if (autoClose) setIsOpen(false);
+          },
+          {
+            enabled: enabled && isOpen,
+            detectEscapeKey,
+            ignoreRefs: [triggerRef, simBtnRef],
+            ignoreSelector: useIgnoreSelector ? '[data-outside-ignore]' : undefined,
+            debounceMs,
+            onInside: (event) => {
+              setCounts((c) => ({ ...c, inside: c.inside + 1 }));
+              addLog('accent', `Inside ${event.type} (kept open)`);
+            }
+          }
+        );
+
+        const simulateMobileTap = () => {
+          const target = outsideZoneRef.current;
+          if (!target) return;
+          addLog('info', 'Simulating touchstart + 30ms synthetic click on outside zone...');
+          target.dispatchEvent(new Event('touchstart', { bubbles: true }));
+          setTimeout(() => {
+            target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+          }, 30);
+        };
+
+        return h(React.Fragment, null,
+          h('div', { className: 'layout' },
+            h('aside', { className: 'card' },
+              h('div', { className: 'card-title' }, 'Hook Options'),
+              h('div', { className: 'checks' },
+                h('label', { className: 'check-label' },
+                  h('input', { type: 'checkbox', checked: enabled, onChange: (e) => setEnabled(e.target.checked) }),
+                  'enabled'
+                ),
+                h('label', { className: 'check-label' },
+                  h('input', { type: 'checkbox', checked: detectEscapeKey, onChange: (e) => setDetectEscapeKey(e.target.checked) }),
+                  'detectEscapeKey (ESC)'
+                ),
+                h('label', { className: 'check-label' },
+                  h('input', { type: 'checkbox', checked: useIgnoreSelector, onChange: (e) => setUseIgnoreSelector(e.target.checked) }),
+                  'ignoreSelector ([data-outside-ignore])'
+                ),
+                h('label', { className: 'check-label' },
+                  h('input', { type: 'checkbox', checked: autoClose, onChange: (e) => setAutoClose(e.target.checked) }),
+                  'Close panel on outside interaction'
+                )
+              ),
+              h('div', null,
+                h('div', { className: 'control-label' },
+                  h('span', null, 'debounceMs'),
+                  h('span', { className: 'control-value' }, `${debounceMs}ms`)
+                ),
+                h('input', {
+                  type: 'range',
+                  min: 0,
+                  max: 400,
+                  step: 50,
+                  value: debounceMs,
+                  onChange: (e) => setDebounceMs(Number(e.target.value))
+                })
+              )
+            ),
+
+            h('main', { className: 'stack' },
+              h('section', { className: 'card' },
+                h('div', { className: 'card-title' },
+                  h('span', null, 'Interactive Dropdown / Modal Arena'),
+                  h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+                    h('span', { className: `pill ${isInside ? 'accent' : ''}` }, `isInside: ${String(isInside)}`),
+                    h('span', { className: `pill ${isOutside ? 'danger' : ''}` }, `isOutside: ${String(isOutside)}`),
+                    h('button', {
+                      ref: triggerRef,
+                      type: 'button',
+                      className: 'btn btn-primary',
+                      onClick: () => setIsOpen((v) => !v)
+                    }, isOpen ? 'Close Card (ignoreRef)' : 'Open Card (ignoreRef)')
+                  )
+                ),
+
+                h('div', { className: 'counters' },
+                  h('div', { className: 'stat' }, h('div', { className: 'stat-k' }, 'Inside'), h('div', { className: 'stat-v', style: { color: 'var(--accent)' } }, counts.inside)),
+                  h('div', { className: 'stat' }, h('div', { className: 'stat-k' }, 'Outside'), h('div', { className: 'stat-v', style: { color: 'var(--danger)' } }, counts.outside)),
+                  h('div', { className: 'stat' }, h('div', { className: 'stat-k' }, 'Escape'), h('div', { className: 'stat-v', style: { color: 'var(--warn)' } }, counts.escape)),
+                  h('div', { className: 'stat' }, h('div', { className: 'stat-k' }, 'Ignored'), h('div', { className: 'stat-v', style: { color: 'var(--info)' } }, counts.ignored))
+                ),
+
+                h('div', { className: 'arena' },
+                  isOpen
+                    ? h('div', { ref, className: 'monitored-card' },
+                        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' } },
+                          h('strong', null, 'Monitored Dropdown / Modal'),
+                          h('span', { className: 'pill accent' }, 'Open')
+                        ),
+                        h('p', { style: { fontSize: '0.85rem', color: 'var(--muted)', marginBottom: '12px' } },
+                          'Clicks here or inside the Shadow DOM widget count as INSIDE. Click outside or press ESC to trigger outside close.'
+                        ),
+                        h('button', { type: 'button', className: 'btn' }, 'Inside Action Button'),
+                        h(ShadowWidget, { onShadowClick: () => addLog('info', 'Shadow DOM button clicked (inside composedPath)') })
+                      )
+                    : h('div', { className: 'monitored-card closed' },
+                        h('strong', null, 'Dropdown / Modal Closed'),
+                        h('p', { style: { fontSize: '0.85rem', color: 'var(--muted)', marginTop: '6px' } },
+                          'Click "Open Card (ignoreRef)" above to reopen.'
+                        )
+                      ),
+
+                  h('div', { ref: outsideZoneRef, className: 'outside-zone' },
+                    h('strong', null, 'Outside Target Zone'),
+                    h('p', { style: { fontSize: '0.84rem', color: 'var(--muted)' } },
+                      'Click anywhere in this panel to trigger an outside click, or test mobile touchstart + synthetic click dedupe:'
+                    ),
+                    h('button', {
+                      ref: simBtnRef,
+                      type: 'button',
+                      className: 'btn',
+                      onClick: simulateMobileTap
+                    }, 'Simulate Mobile Tap (touchstart + click)')
+                  )
+                )
+              ),
+
+              h('section', { className: 'card' },
+                h('div', { className: 'card-title' },
+                  h('span', null, 'Live Event Log'),
+                  h('button', {
+                    type: 'button',
+                    className: 'btn',
+                    onClick: () => { setCounts({ inside: 0, outside: 0, escape: 0, ignored: 0 }); setLogs([]); }
+                  }, 'Reset')
+                ),
+                h('div', { className: 'log-list' },
+                  logs.length === 0
+                    ? h('div', { className: 'log-item' }, 'Log cleared — interact with the arena above.')
+                    : logs.map((item) =>
+                        h('div', { key: item.id, className: 'log-item' },
+                          h('span', null, item.msg),
+                          h('span', { className: `pill ${item.type}` }, item.time)
+                        )
+                      )
+                )
+              ),
+
+              h('section', { className: 'card' },
+                h('div', { className: 'card-title' }, 'Configuration Code'),
+                h('pre', { className: 'code' }, buildSnippet({ enabled, detectEscapeKey, useIgnoreSelector, debounceMs }))
+              )
+            )
+          ),
+
+          // Ignored Floating Toolbar
+          h('div', { className: 'floating-toolbar', 'data-outside-ignore': 'true' },
+            h('span', { style: { fontSize: '0.8rem', fontWeight: 600 } }, 'Floating Toolbar'),
+            h('button', {
+              type: 'button',
+              className: 'btn',
+              onClick: () => {
+                if (useIgnoreSelector || !isOpen || !enabled) {
+                  setCounts((c) => ({ ...c, ignored: c.ignored + 1 }));
+                  addLog('info', 'Ignored floating toolbar click ([data-outside-ignore])');
+                }
+              }
+            }, useIgnoreSelector ? 'Ignored Action' : 'Click (not ignored)')
+          )
+        );
+      }
+
+      createRoot(rootEl).render(h(Playground));
+    }
+
+    function mountFallbackApp() {
+      runtimeBadge.textContent = 'Standalone DOM Mode';
+      runtimeBadge.className = 'pill info';
+
+      const state = {
+        isOpen: true,
+        enabled: true,
+        detectEscapeKey: true,
+        useIgnoreSelector: true,
+        autoClose: true,
+        inside: 0,
+        outside: 0,
+        escape: 0,
+        ignored: 0,
+        lastTouch: 0
+      };
+
+      rootEl.innerHTML = `
+        <div class="layout">
+          <aside class="card">
+            <div class="card-title">Hook Options</div>
+            <div class="checks">
+              <label class="check-label"><input id="fb-enabled" type="checkbox" checked /> enabled</label>
+              <label class="check-label"><input id="fb-esc" type="checkbox" checked /> detectEscapeKey (ESC)</label>
+              <label class="check-label"><input id="fb-ignore" type="checkbox" checked /> ignoreSelector ([data-outside-ignore])</label>
+              <label class="check-label"><input id="fb-autoclose" type="checkbox" checked /> Close panel on outside</label>
+            </div>
+          </aside>
+          <main class="stack">
+            <section class="card">
+              <div class="card-title">
+                <span>Interactive Dropdown / Modal Arena</span>
+                <button type="button" class="btn btn-primary" id="fb-toggle">Toggle Card (ignoreRef)</button>
+              </div>
+              <div class="counters">
+                <div class="stat"><div class="stat-k">Inside</div><div class="stat-v" id="c-in" style="color:var(--accent)">0</div></div>
+                <div class="stat"><div class="stat-k">Outside</div><div class="stat-v" id="c-out" style="color:var(--danger)">0</div></div>
+                <div class="stat"><div class="stat-k">Escape</div><div class="stat-v" id="c-esc" style="color:var(--warn)">0</div></div>
+                <div class="stat"><div class="stat-k">Ignored</div><div class="stat-v" id="c-ign" style="color:var(--info)">0</div></div>
+              </div>
+              <div class="arena">
+                <div class="monitored-card" id="fb-card">
+                  <strong>Monitored Dropdown / Modal</strong>
+                  <p style="font-size:0.85rem;color:var(--muted);margin:8px 0 12px;">Click inside or in Shadow DOM, or click outside / press Escape.</p>
+                  <button type="button" class="btn">Inside Action Button</button>
+                  <div class="shadow-slot" id="fb-shadow"></div>
+                </div>
+                <div class="outside-zone" id="fb-outside">
+                  <strong>Outside Target Zone</strong>
+                  <button type="button" class="btn" id="fb-sim">Simulate Mobile Tap (touchstart + click)</button>
+                </div>
+              </div>
+            </section>
+            <section class="card">
+              <div class="card-title"><span>Live Event Log</span></div>
+              <div class="log-list" id="fb-log"></div>
+            </section>
+          </main>
+        </div>
+        <div class="floating-toolbar" data-outside-ignore="true">
+          <span style="font-size:0.8rem;font-weight:600;">Floating Toolbar</span>
+          <button type="button" class="btn" id="fb-toolbar-btn">Ignored Action</button>
+        </div>
+      `;
+
+      const cardEl = document.getElementById('fb-card');
+      const toggleBtn = document.getElementById('fb-toggle');
+      const simBtn = document.getElementById('fb-sim');
+      const outsideEl = document.getElementById('fb-outside');
+      const logEl = document.getElementById('fb-log');
+
+      const shadowHost = document.getElementById('fb-shadow');
+      const shadow = shadowHost.attachShadow({ mode: 'open' });
+      const sBtn = document.createElement('button');
+      sBtn.textContent = 'Shadow Click (composedPath)';
+      sBtn.style.cssText = 'padding:6px 11px;border-radius:8px;border:1px solid #34d399;background:rgba(52,211,153,0.16);color:#34d399;font-weight:600;cursor:pointer;';
+      shadow.appendChild(sBtn);
+
+      function log(msg, type = 'info') {
+        const div = document.createElement('div');
+        div.className = 'log-item';
+        div.innerHTML = `<span>${msg}</span><span class="pill ${type}">${formatTime()}</span>`;
+        logEl.prepend(div);
+      }
+
+      function syncCounters() {
+        document.getElementById('c-in').textContent = String(state.inside);
+        document.getElementById('c-out').textContent = String(state.outside);
+        document.getElementById('c-esc').textContent = String(state.escape);
+        document.getElementById('c-ign').textContent = String(state.ignored);
+        cardEl.style.display = state.isOpen ? 'block' : 'none';
+      }
+
+      function handleEvent(e) {
+        if (!state.enabled || !state.isOpen) return;
+        if (e.type === 'touchstart') state.lastTouch = Date.now();
+        else if (e.type === 'click' && state.lastTouch && Date.now() - state.lastTouch < 500) {
+          state.lastTouch = 0;
+          return;
+        }
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+        if (path.includes(toggleBtn) || path.includes(simBtn)) return;
+        const ignored = state.useIgnoreSelector && (
+          (e.target instanceof Element && e.target.closest('[data-outside-ignore]')) ||
+          path.some((n) => n instanceof Element && n.matches('[data-outside-ignore]'))
+        );
+        if (ignored) {
+          state.ignored++;
+          log('Ignored floating toolbar click', 'info');
+          syncCounters();
+          return;
+        }
+        const inside = path.includes(cardEl) || (e.target instanceof Node && cardEl.contains(e.target));
+        if (inside) {
+          state.inside++;
+          log(`Inside ${e.type}`, 'accent');
+        } else {
+          state.outside++;
+          log(`Outside ${e.type}`, 'danger');
+          if (state.autoClose) state.isOpen = false;
+        }
+        syncCounters();
+      }
+
+      window.addEventListener('click', handleEvent);
+      window.addEventListener('touchstart', handleEvent, { passive: true });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && state.enabled && state.isOpen && state.detectEscapeKey) {
+          state.outside++;
+          state.escape++;
+          log('Escape key closed panel', 'warn');
+          if (state.autoClose) state.isOpen = false;
+          syncCounters();
+        }
+      });
+
+      toggleBtn.addEventListener('click', () => { state.isOpen = !state.isOpen; syncCounters(); });
+      simBtn.addEventListener('click', () => {
+        outsideEl.dispatchEvent(new Event('touchstart', { bubbles: true }));
+        setTimeout(() => outsideEl.dispatchEvent(new MouseEvent('click', { bubbles: true })), 30);
+      });
+      document.getElementById('fb-enabled').addEventListener('change', (e) => { state.enabled = e.target.checked; });
+      document.getElementById('fb-esc').addEventListener('change', (e) => { state.detectEscapeKey = e.target.checked; });
+      document.getElementById('fb-ignore').addEventListener('change', (e) => { state.useIgnoreSelector = e.target.checked; });
+      document.getElementById('fb-autoclose').addEventListener('change', (e) => { state.autoClose = e.target.checked; });
+    }
+
+    const distEntry = window.location.pathname.includes('/demo/') ? '../dist/index.js' : './dist/index.js';
+    if (window.location.protocol === 'file:') {
+      mountFallbackApp();
+    } else {
+      try {
+        const [ReactMod, ReactDOMClient, Lib] = await Promise.all([
+          import('react'),
+          import('react-dom/client'),
+          import(distEntry)
+        ]);
+        mountReactApp(ReactMod.default || ReactMod, ReactDOMClient.createRoot, Lib.useTouchOutside);
+      } catch {
+        mountFallbackApp();
+      }
+    }
+  </script>
+</body>
+</html>

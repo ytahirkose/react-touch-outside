@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -227,5 +228,75 @@ describe('react-touch-outside', () => {
     debounced.cancel();
     vi.advanceTimersByTime(200);
     expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('handles real open Shadow DOM clicks inside and outside without false outside triggers', () => {
+    const onOutside = vi.fn();
+    const onInside = vi.fn();
+
+    function ShadowHarness() {
+      const { ref } = useTouchOutside<HTMLDivElement>(onOutside, { onInside });
+      const hostRef = useRef<HTMLDivElement | null>(null);
+
+      React.useEffect(() => {
+        if (hostRef.current && !hostRef.current.shadowRoot) {
+          const shadow = hostRef.current.attachShadow({ mode: 'open' });
+          const btn = document.createElement('button');
+          btn.textContent = 'Shadow Inner Button';
+          btn.setAttribute('data-shadow-btn', 'true');
+          shadow.appendChild(btn);
+        }
+      }, []);
+
+      return (
+        <div>
+          <div ref={ref}>
+            <div ref={hostRef} data-testid="shadow-host" />
+          </div>
+          <div data-testid="outside">Outside</div>
+        </div>
+      );
+    }
+
+    render(<ShadowHarness />);
+    const shadowBtn = screen.getByTestId('shadow-host').shadowRoot!.querySelector('button')!;
+
+    act(() => {
+      shadowBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    });
+
+    expect(onInside).toHaveBeenCalledTimes(1);
+    expect(onOutside).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('outside'));
+    expect(onOutside).toHaveBeenCalledTimes(1);
+  });
+
+  it('safely handles invalid or empty ignoreSelector and toggles enabled dynamically', () => {
+    const onOutside = vi.fn();
+    const { rerender } = render(
+      <HookHarness onOutside={onOutside} options={{ enabled: false, ignoreSelector: '[[invalid' }} />
+    );
+
+    fireEvent.click(screen.getByTestId('outside'));
+    expect(onOutside).not.toHaveBeenCalled();
+
+    rerender(
+      <HookHarness onOutside={onOutside} options={{ enabled: true, ignoreSelector: '[[invalid' }} />
+    );
+    fireEvent.click(screen.getByTestId('outside'));
+    expect(onOutside).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('inside'));
+    expect(screen.getByTestId('state')).toHaveTextContent('inside');
+  });
+
+  it('is SSR-safe via renderToString', () => {
+    const html = renderToString(
+      <TouchOutside onOutside={() => {}}>
+        <span>SSR Safe Content</span>
+      </TouchOutside>
+    );
+    expect(html).toContain('SSR Safe Content');
   });
 });

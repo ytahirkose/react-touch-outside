@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 - 2026-12-05
+
+### Improvements
+- **Safe Selector Matching:** Guarded `ignoreSelector` against empty or invalid CSS selectors and handled `Text` node event targets cleanly via `parentElement`.
+- **Interactive Demo & CI:** Added zero-build React 19 + `./dist/index.js` playground in `demo/index.html` (dropdown/modal card, ignored floating toolbar, Shadow DOM widget, mobile tap dedupe simulator, and live event counter/log) plus GitHub Actions CI & Pages workflows.
+- **Test Coverage:** Added tests for real open Shadow DOM `composedPath()`, invalid `ignoreSelector` safety, dynamic `enabled` toggling, and SSR `renderToString`.
+- **Documentation:** Slimmed `README.md` for npm clarity and moved comprehensive guides (React Native, Shadow DOM, debouncing, best practices) to `docs/GUIDE.md`.
+
 ## 1.1.0 - 2026-12-05
 
 ### Fixes

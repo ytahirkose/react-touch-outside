@@ -77,6 +77,17 @@ export function containsElement(
   return element.contains(target);
 }
 
+function safeElementMatchesSelector(node: unknown, selector: string): boolean {
+  if (typeof Element === 'undefined' || !(node instanceof Element)) {
+    return false;
+  }
+  try {
+    return node.matches(selector) || Boolean(node.closest(selector));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Check whether an event target should be ignored via ignoreRefs or ignoreSelector
  */
@@ -95,17 +106,22 @@ export function isTargetIgnored(
     }
   }
 
-  if (ignoreSelector) {
-    if (typeof Element !== 'undefined' && target instanceof Element && target.closest(ignoreSelector)) {
+  const trimmedSelector = ignoreSelector?.trim();
+  if (trimmedSelector) {
+    if (safeElementMatchesSelector(target, trimmedSelector)) {
+      return true;
+    }
+    if (
+      typeof Node !== 'undefined' &&
+      target instanceof Node &&
+      target.parentElement &&
+      safeElementMatchesSelector(target.parentElement, trimmedSelector)
+    ) {
       return true;
     }
     if (typeof event.composedPath === 'function') {
       for (const node of event.composedPath()) {
-        if (
-          typeof Element !== 'undefined' &&
-          node instanceof Element &&
-          (node.matches(ignoreSelector) || Boolean(node.closest(ignoreSelector)))
-        ) {
+        if (safeElementMatchesSelector(node, trimmedSelector)) {
           return true;
         }
       }

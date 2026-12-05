@@ -1,6 +1,6 @@
 {
   "name": "react-touch-outside",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A modern, performant React hook and component for detecting clicks/touches outside of elements. Works with React and React Native. Zero dependencies, TypeScript ready, tree-shakeable.",
   "keywords": [
     "react",
@@ -95,12 +95,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/ytahirkose/react-touch-outside.git"
+    "url": "git+https://github.com/ytahirkose/react-touch-outside.git"
   },
   "bugs": {
     "url": "https://github.com/ytahirkose/react-touch-outside/issues"
   },
-  "homepage": "https://github.com/ytahirkose/react-touch-outside#readme",
+  "homepage": "https://ytahirkose.github.io/react-touch-outside/",
   "funding": {
     "type": "individual",
     "url": "https://github.com/ytahirkose"

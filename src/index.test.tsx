@@ -569,5 +569,282 @@ describe('react-touch-outside', () => {
       expect(onPopoverOutside).toHaveBeenCalledTimes(2);
       expect(onModalOutside).not.toHaveBeenCalled();
     });
+
+    it('keeps custom createLayerStack instances completely isolated from defaultLayerStack', () => {
+      const stackA = createLayerStack();
+      const stackB = createLayerStack();
+      const stackAListener = vi.fn();
+      const defaultListener = vi.fn();
+      const unsubA = stackA.subscribe!(stackAListener);
+      const unsubDefault = defaultLayerStack.subscribe!(defaultListener);
+
+      function IsolatedStacksHarness({
+        showA2 = true,
+        showB1 = true
+      }: {
+        showA2?: boolean;
+        showB1?: boolean;
+      }) {
+        const [defaultOpen1, setDefaultOpen1] = useState(true);
+        const [defaultOpen2, setDefaultOpen2] = useState(true);
+
+        const d1Ref = useRef<HTMLDivElement | null>(null);
+        const d2Ref = useRef<HTMLDivElement | null>(null);
+        const a1Ref = useRef<HTMLDivElement | null>(null);
+        const a2Ref = useRef<HTMLDivElement | null>(null);
+        const b1Ref = useRef<HTMLDivElement | null>(null);
+
+        const d1 = useDismissableLayer(d1Ref, () => setDefaultOpen1(false), {
+          enabled: defaultOpen1,
+          stack: true
+        });
+        const d2 = useDismissableLayer(d2Ref, () => setDefaultOpen2(false), {
+          enabled: defaultOpen2 && defaultOpen1,
+          stack: true
+        });
+        const a1 = useDismissableLayer(a1Ref, () => {}, { stack: stackA });
+        const a2 = useDismissableLayer(a2Ref, () => {}, { enabled: showA2, stack: stackA });
+        const b1 = useDismissableLayer(b1Ref, () => {}, { enabled: showB1, stack: stackB });
+
+        return (
+          <div>
+            <div data-testid="isolated-outside">Outside</div>
+            {defaultOpen1 && (
+              <div ref={d1Ref} data-testid="default-1">
+                <span data-testid="d1-meta">{`${d1.depth}:${d1.isTopLayer}`}</span>
+                {defaultOpen2 && (
+                  <div ref={d2Ref} data-testid="default-2">
+                    <span data-testid="d2-meta">{`${d2.depth}:${d2.isTopLayer}`}</span>
+                  </div>
+                )}
+              </div>
+            )}
+            <div ref={a1Ref} data-testid="a1">
+              <span data-testid="a1-meta">{`${a1.depth}:${a1.isTopLayer}`}</span>
+            </div>
+            {showA2 && (
+              <div ref={a2Ref} data-testid="a2">
+                <span data-testid="a2-meta">{`${a2.depth}:${a2.isTopLayer}`}</span>
+              </div>
+            )}
+            {showB1 && (
+              <div ref={b1Ref} data-testid="b1">
+                <span data-testid="b1-meta">{`${b1.depth}:${b1.isTopLayer}`}</span>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      const { rerender, unmount } = render(<IsolatedStacksHarness />);
+
+      expect(defaultLayerStack.size()).toBe(2);
+      expect(stackA.size()).toBe(2);
+      expect(stackB.size()).toBe(1);
+      expect(screen.getByTestId('d1-meta')).toHaveTextContent('1:false');
+      expect(screen.getByTestId('d2-meta')).toHaveTextContent('2:true');
+      expect(screen.getByTestId('a1-meta')).toHaveTextContent('1:false');
+      expect(screen.getByTestId('a2-meta')).toHaveTextContent('2:true');
+      expect(screen.getByTestId('b1-meta')).toHaveTextContent('1:true');
+
+      // Mutating stackA & stackB does not notify or mutate defaultLayerStack
+      defaultListener.mockClear();
+      stackAListener.mockClear();
+      rerender(<IsolatedStacksHarness showA2={false} showB1={false} />);
+
+      expect(stackA.size()).toBe(1);
+      expect(stackB.size()).toBe(0);
+      expect(stackAListener).toHaveBeenCalled();
+      expect(defaultListener).not.toHaveBeenCalled();
+      expect(defaultLayerStack.size()).toBe(2);
+      expect(screen.getByTestId('d1-meta')).toHaveTextContent('1:false');
+      expect(screen.getByTestId('d2-meta')).toHaveTextContent('2:true');
+      expect(screen.getByTestId('a1-meta')).toHaveTextContent('1:true');
+
+      // Verify touchstart dedupe map is scoped per LayerStack (dismissing stackA on touchstart
+      // does not suppress click dismissal on defaultLayerStack after stackA clears)
+      unmount();
+      expect(defaultLayerStack.size()).toBe(0);
+      expect(stackA.size()).toBe(0);
+      expect(stackB.size()).toBe(0);
+
+      function TouchIsolationHarness() {
+        const [aOpen, setAOpen] = useState(true);
+        const [dOpen, setDOpen] = useState(true);
+        const aRef = useRef<HTMLDivElement | null>(null);
+        const dRef = useRef<HTMLDivElement | null>(null);
+
+        useDismissableLayer(aRef, () => setAOpen(false), { enabled: aOpen, stack: stackA });
+        useDismissableLayer(dRef, () => setDOpen(false), { enabled: dOpen && !aOpen, stack: true });
+
+        return (
+          <div>
+            <div data-testid="touch-outside">Outside</div>
+            {aOpen && <div ref={aRef} data-testid="stack-a-layer">A</div>}
+            {dOpen && <div ref={dRef} data-testid="default-layer">D</div>}
+          </div>
+        );
+      }
+
+      render(<TouchIsolationHarness />);
+      const touchOutside = screen.getByTestId('touch-outside');
+      fireEvent.touchStart(touchOutside);
+      expect(screen.queryByTestId('stack-a-layer')).not.toBeInTheDocument();
+      expect(screen.getByTestId('default-layer')).toBeInTheDocument();
+
+      // Immediate click still dismisses defaultLayerStack layer because stackA's touch record is isolated
+      fireEvent.click(touchOutside);
+      expect(screen.queryByTestId('default-layer')).not.toBeInTheDocument();
+
+      unsubA();
+      unsubDefault();
+    });
+
+    it('removes layer when enabled becomes false and re-pushes it to the top when enabled becomes true', () => {
+      const onDismissA = vi.fn();
+      const onDismissB = vi.fn();
+
+      function ToggleStackHarness({
+        enableA,
+        enableB
+      }: {
+        enableA: boolean;
+        enableB: boolean;
+      }) {
+        const refA = useRef<HTMLDivElement | null>(null);
+        const refB = useRef<HTMLDivElement | null>(null);
+
+        const layerA = useDismissableLayer(refA, onDismissA, { enabled: enableA, stack: true });
+        const layerB = useDismissableLayer(refB, onDismissB, { enabled: enableB, stack: true });
+
+        return (
+          <div>
+            <div data-testid="outside">Outside</div>
+            <div ref={refA} data-testid="layer-a">
+              <span data-testid="a-state">{`${layerA.depth}:${layerA.isTopLayer}`}</span>
+            </div>
+            <div ref={refB} data-testid="layer-b">
+              <span data-testid="b-state">{`${layerB.depth}:${layerB.isTopLayer}`}</span>
+            </div>
+          </div>
+        );
+      }
+
+      const { rerender } = render(<ToggleStackHarness enableA={true} enableB={true} />);
+
+      expect(defaultLayerStack.size()).toBe(2);
+      expect(screen.getByTestId('a-state')).toHaveTextContent('1:false');
+      expect(screen.getByTestId('b-state')).toHaveTextContent('2:true');
+
+      // Disable layerA -> removed from stack, layerB becomes sole top layer
+      rerender(<ToggleStackHarness enableA={false} enableB={true} />);
+      expect(defaultLayerStack.size()).toBe(1);
+      expect(screen.getByTestId('a-state')).toHaveTextContent('0:false');
+      expect(screen.getByTestId('b-state')).toHaveTextContent('1:true');
+
+      fireEvent.click(screen.getByTestId('outside'));
+      expect(onDismissB).toHaveBeenCalledTimes(1);
+      expect(onDismissA).not.toHaveBeenCalled();
+
+      // Re-enable layerA while layerB is active -> layerA is re-pushed to top (depth 2)
+      onDismissA.mockClear();
+      onDismissB.mockClear();
+      rerender(<ToggleStackHarness enableA={true} enableB={true} />);
+      expect(defaultLayerStack.size()).toBe(2);
+      expect(screen.getByTestId('b-state')).toHaveTextContent('1:false');
+      expect(screen.getByTestId('a-state')).toHaveTextContent('2:true');
+
+      fireEvent.click(screen.getByTestId('outside'));
+      expect(onDismissA).toHaveBeenCalledTimes(1);
+      expect(onDismissB).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onDismissA).toHaveBeenCalledTimes(2);
+      expect(onDismissB).not.toHaveBeenCalled();
+
+      // Disable layerA again -> layerB returns to top
+      rerender(<ToggleStackHarness enableA={false} enableB={true} />);
+      expect(defaultLayerStack.size()).toBe(1);
+      expect(screen.getByTestId('b-state')).toHaveTextContent('1:true');
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onDismissB).toHaveBeenCalledTimes(1);
+    });
+
+    it('never dismisses stacked top or lower layers when clicking ignoreRefs or ignoreSelector targets', () => {
+      const onModalDismiss = vi.fn();
+      const onPopoverDismiss = vi.fn();
+      const onPopoverInside = vi.fn();
+
+      function IgnoredStackHarness({ showPopover = true }: { showPopover?: boolean }) {
+        const modalRef = useRef<HTMLDivElement | null>(null);
+        const popoverRef = useRef<HTMLDivElement | null>(null);
+        const ignoredTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+        const modalLayer = useDismissableLayer(modalRef, onModalDismiss, { stack: true });
+        const popoverLayer = useDismissableLayer(popoverRef, onPopoverDismiss, {
+          enabled: showPopover,
+          stack: true,
+          ignoreRefs: [ignoredTriggerRef],
+          ignoreSelector: '[data-ignore-layer="true"]',
+          onInside: onPopoverInside
+        });
+
+        return (
+          <div>
+            <button ref={ignoredTriggerRef} data-testid="ignored-trigger">
+              <span data-testid="ignored-trigger-child">Anchor Icon</span>
+            </button>
+            <div data-testid="ignored-selector-box" data-ignore-layer="true">
+              <span data-testid="ignored-selector-child">Floating Toolbar</span>
+            </div>
+            <div data-testid="real-outside">Real Outside</div>
+
+            <div ref={modalRef} data-testid="modal">
+              <span data-testid="modal-meta">{`${modalLayer.depth}:${modalLayer.isTopLayer}`}</span>
+              {showPopover && (
+                <div ref={popoverRef} data-testid="popover">
+                  <span data-testid="popover-meta">{`${popoverLayer.depth}:${popoverLayer.isTopLayer}`}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      const { rerender } = render(<IgnoredStackHarness showPopover={true} />);
+
+      expect(defaultLayerStack.size()).toBe(2);
+      expect(screen.getByTestId('popover-meta')).toHaveTextContent('2:true');
+
+      // Clicking ignoredRef target and nested child never dismisses top or lower layer
+      fireEvent.click(screen.getByTestId('ignored-trigger'));
+      fireEvent.click(screen.getByTestId('ignored-trigger-child'));
+      // Clicking ignoreSelector target and nested child never dismisses top or lower layer
+      fireEvent.click(screen.getByTestId('ignored-selector-box'));
+      fireEvent.click(screen.getByTestId('ignored-selector-child'));
+      // Mobile touchstart + click on ignored targets also never dismisses
+      fireEvent.touchStart(screen.getByTestId('ignored-trigger'));
+      fireEvent.click(screen.getByTestId('ignored-trigger'));
+
+      expect(onPopoverDismiss).not.toHaveBeenCalled();
+      expect(onModalDismiss).not.toHaveBeenCalled();
+      expect(onPopoverInside).toHaveBeenCalled();
+      expect(defaultLayerStack.size()).toBe(2);
+      expect(screen.getByTestId('popover-meta')).toHaveTextContent('2:true');
+
+      // Non-ignored outside click still dismisses only the topmost layer
+      fireEvent.click(screen.getByTestId('real-outside'));
+      expect(onPopoverDismiss).toHaveBeenCalledTimes(1);
+      expect(onModalDismiss).not.toHaveBeenCalled();
+
+      // After top popover closes, outside click dismisses base modal
+      rerender(<IgnoredStackHarness showPopover={false} />);
+      expect(defaultLayerStack.size()).toBe(1);
+      expect(screen.getByTestId('modal-meta')).toHaveTextContent('1:true');
+
+      fireEvent.click(screen.getByTestId('real-outside'));
+      expect(onModalDismiss).toHaveBeenCalledTimes(1);
+    });
   });
 });

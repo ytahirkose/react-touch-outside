@@ -57,6 +57,8 @@ export function StackedModal({ onClose }: { onClose: () => void }) {
 | `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays |
 | `eventType` | `EventType \| EventType[]` | `'click'` | `'pointerdown' \| 'mousedown' \| 'mouseup' \| 'click' \| 'touchstart' \| 'touchend'` |
 | `ignoreRefs` / `ignoreSelector` | Refs / `string` | — | External targets excluded from outside hits |
+| `ignoreEvents` | `(event: Event) => boolean` | — | Predicate to ignore specific events cleanly |
+| `detectIframe` | `boolean` | `false` | Detect focus/clicks into external `<iframe>` elements via window `blur` |
 | `detectEscapeKey` / `enableEscape` | `boolean` | `false` | Trigger outside callback on `Escape` |
 | `debounceMs` | `number` | `0` | Debounce delay (`ms`, cancelled on unmount) |
 | `capture` / `stopPropagation` | `boolean` | `false` | Capture phase & propagation control |

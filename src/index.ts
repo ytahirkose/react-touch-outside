@@ -22,8 +22,11 @@ export type {
 export {
   isReactNative,
   isWeb,
+  isDomNode,
+  isDomElement,
   debounce,
   containsElement,
+  isElementIgnored,
   isTargetIgnored,
   getDefaultEventType
 } from './utils';

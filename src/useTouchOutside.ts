@@ -1,4 +1,12 @@
-import { useRef, useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
+import {
+  useRef,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type RefObject
+} from 'react';
 import type {
   TouchOutsideOptions,
   TouchOutsideReturn,
@@ -12,6 +20,7 @@ import {
   isWeb,
   debounce,
   containsElement,
+  isElementIgnored,
   isTargetIgnored,
   getDefaultEventType,
   addEventListener,
@@ -19,10 +28,11 @@ import {
 } from './utils';
 
 const TOUCH_CLICK_DEDUPE_WINDOW_MS = 500;
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface CommitPushEntry {
   id: LayerId;
-  seq: number;
+  element: HTMLElement | null;
 }
 
 interface StackTouchRecord {
@@ -30,7 +40,6 @@ interface StackTouchRecord {
   dedupedEvent: Event | null;
 }
 
-let layerActivationSeq = 0;
 const commitBatches = new WeakMap<LayerStack, CommitPushEntry[]>();
 const handledLayerEvents = new WeakSet<Event>();
 const stackLastTouchDismissTime = new WeakMap<LayerStack, StackTouchRecord>();
@@ -45,7 +54,18 @@ function resolveLayerStack(stack?: boolean | LayerStack): LayerStack | null {
   return null;
 }
 
-function pushLayerOrdered(stack: LayerStack, id: LayerId, seq: number): void {
+function removeBatchEntry(stack: LayerStack, id: LayerId): void {
+  const batch = commitBatches.get(stack);
+  if (!batch) {
+    return;
+  }
+  const idx = batch.findIndex((entry) => entry.id === id);
+  if (idx !== -1) {
+    batch.splice(idx, 1);
+  }
+}
+
+function pushLayerOrdered(stack: LayerStack, id: LayerId, element: HTMLElement | null): void {
   let batch = commitBatches.get(stack);
   if (!batch) {
     batch = [];
@@ -55,18 +75,28 @@ function pushLayerOrdered(stack: LayerStack, id: LayerId, seq: number): void {
     });
   }
 
+  removeBatchEntry(stack, id);
   stack.push(id);
-  batch.push({ id, seq });
+  batch.push({ id, element });
 
-  // React runs child useEffects before parent useEffects on simultaneous mounts.
-  // Keep parent layers below child layers mounted in the same synchronous commit.
-  const higherEntries = batch
-    .filter((entry) => entry.id !== id && entry.seq > seq && stack.getDepth(entry.id) > 0)
-    .sort((a, b) => a.seq - b.seq);
+  // React runs child layout effects before parent layout effects on simultaneous mounts.
+  // Keep descendant DOM layers above ancestor layers mounted in the same synchronous commit.
+  if (element) {
+    const descendantEntries = batch
+      .filter(
+        (entry) =>
+          entry.id !== id &&
+          entry.element !== null &&
+          entry.element !== element &&
+          stack.getDepth(entry.id) > 0 &&
+          element.contains(entry.element)
+      )
+      .sort((a, b) => stack.getDepth(a.id) - stack.getDepth(b.id));
 
-  for (const entry of higherEntries) {
-    stack.remove(entry.id);
-    stack.push(entry.id);
+    for (const entry of descendantEntries) {
+      stack.remove(entry.id);
+      stack.push(entry.id);
+    }
   }
 }
 
@@ -89,6 +119,8 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     debounceMs = 0,
     ignoreRefs,
     ignoreSelector,
+    ignoreEvents,
+    detectIframe = false,
     detectEscapeKey = false,
     enableEscape,
     stack,
@@ -102,19 +134,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   const internalRef = useRef<T | null>(null);
   const elementRef = (externalRef ?? internalRef) as RefObject<T | null>;
 
-  const layerIdRef = useRef<symbol | null>(null);
-  if (!layerIdRef.current) {
-    layerIdRef.current = Symbol('touch-outside-layer');
-  }
-
-  const activationSeqRef = useRef<number | null>(null);
-  if (enabled && activeStack) {
-    if (activationSeqRef.current === null) {
-      activationSeqRef.current = ++layerActivationSeq;
-    }
-  } else {
-    activationSeqRef.current = null;
-  }
+  const [layerId] = useState<symbol>(() => Symbol('touch-outside-layer'));
 
   const [, setStackTick] = useState(0);
   const [interactionState, setInteractionState] = useState({
@@ -127,6 +147,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   const onOutsideRef = useRef(onOutside);
   const onInsideRef = useRef(onInside);
   const ignoreRefsRef = useRef(ignoreRefs);
+  const ignoreEventsRef = useRef(ignoreEvents);
   const activeStackRef = useRef(activeStack);
   const lastTouchTimeRef = useRef(0);
 
@@ -134,6 +155,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   onOutsideRef.current = onOutside;
   onInsideRef.current = onInside;
   ignoreRefsRef.current = ignoreRefs;
+  ignoreEventsRef.current = ignoreEvents;
   activeStackRef.current = activeStack;
 
   const invokeOutside = useMemo(() => {
@@ -148,28 +170,27 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     return run;
   }, [debounceMs]);
 
-  // Register layer into active stack when enabled, unregister on cleanup/disable
-  useEffect(() => {
+  // Register layer into active stack strictly inside layout effect (StrictMode / Concurrent safe)
+  useIsomorphicLayoutEffect(() => {
     if (!enabled || !activeStack) {
       return;
     }
 
-    const id = layerIdRef.current!;
-    const seq = activationSeqRef.current ?? ++layerActivationSeq;
     const unsubscribe = trackStackState
       ? activeStack.subscribe?.(() => setStackTick((t) => t + 1))
       : undefined;
 
-    pushLayerOrdered(activeStack, id, seq);
+    pushLayerOrdered(activeStack, layerId, elementRef.current);
     if (trackStackState && !activeStack.subscribe) {
       setStackTick((t) => t + 1);
     }
 
     return () => {
       unsubscribe?.();
-      activeStack.remove(id);
+      removeBatchEntry(activeStack, layerId);
+      activeStack.remove(layerId);
     };
-  }, [enabled, activeStack, trackStackState]);
+  }, [enabled, activeStack, trackStackState, layerId, elementRef]);
 
   // Cancel pending debounced execution on unmount or when disabled/reconfigured
   useEffect(() => {
@@ -185,6 +206,10 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       const element = elementRef.current;
 
       if (!element || !enabled) {
+        return;
+      }
+
+      if (ignoreEventsRef.current?.(event)) {
         return;
       }
 
@@ -225,7 +250,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       if (isOutside) {
         if (currentStack) {
-          if (handledLayerEvents.has(event) || !currentStack.isTop(layerIdRef.current!)) {
+          if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
             return;
           }
           handledLayerEvents.add(event);
@@ -253,18 +278,25 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         onInsideRef.current?.(event);
       }
     },
-    [elementRef, enabled, stopPropagation, invokeOutside, ignoreSelector]
+    [elementRef, enabled, stopPropagation, invokeOutside, ignoreSelector, layerId]
   );
 
   const eventKey = Array.isArray(eventType) ? eventType.join(',') : eventType;
 
-  // Set up pointer/mouse/touch event listeners
+  // Set up pointer/mouse/touch event listeners on the element's ownerDocument/defaultView
   useEffect(() => {
     if (!enabled) {
       return;
     }
 
-    const target = isReactNative() ? document : window;
+    const ownerDoc =
+      elementRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+    const ownerWin = ownerDoc?.defaultView ?? (typeof window !== 'undefined' ? window : null);
+    const target: EventTarget | null = isReactNative() ? ownerDoc : ownerWin;
+    if (!target) {
+      return;
+    }
+
     const requestedTypes = (
       Array.isArray(eventType) ? eventType : [eventType]
     ) as TouchOutsideEventType[];
@@ -290,11 +322,17 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         }
       }
     };
-  }, [enabled, eventKey, capture, stopPropagation, handleInteraction]);
+  }, [elementRef, enabled, eventKey, capture, stopPropagation, handleInteraction]);
 
-  // Optional Escape key listener
+  // Optional Escape key listener on the element's ownerDocument
   useEffect(() => {
     if (!enabled || !escapeEnabled || !isWeb()) {
+      return;
+    }
+
+    const ownerDoc =
+      elementRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+    if (!ownerDoc) {
       return;
     }
 
@@ -304,13 +342,13 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         return;
       }
 
-      if (!elementRef.current) {
+      if (!elementRef.current || ignoreEventsRef.current?.(event)) {
         return;
       }
 
       const currentStack = activeStackRef.current;
       if (currentStack) {
-        if (handledLayerEvents.has(event) || !currentStack.isTop(layerIdRef.current!)) {
+        if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
           return;
         }
         handledLayerEvents.add(event);
@@ -328,14 +366,80 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       invokeOutside(event);
     };
 
-    addEventListener(document, 'keydown', handleKeyDown, capture);
+    addEventListener(ownerDoc, 'keydown', handleKeyDown, capture);
     return () => {
-      removeEventListener(document, 'keydown', handleKeyDown, capture);
+      removeEventListener(ownerDoc, 'keydown', handleKeyDown, capture);
     };
-  }, [elementRef, enabled, escapeEnabled, stopPropagation, capture, invokeOutside]);
+  }, [elementRef, enabled, escapeEnabled, stopPropagation, capture, invokeOutside, layerId]);
 
-  const depth = enabled && activeStack ? activeStack.getDepth(layerIdRef.current) : 0;
-  const isTopLayer = enabled && activeStack ? activeStack.isTop(layerIdRef.current) : false;
+  // Optional iframe click/focus detection via ownerWin blur
+  useEffect(() => {
+    if (!enabled || !detectIframe || !isWeb()) {
+      return;
+    }
+
+    const ownerDoc =
+      elementRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+    const ownerWin = ownerDoc?.defaultView ?? (typeof window !== 'undefined' ? window : null);
+    if (!ownerDoc || !ownerWin) {
+      return;
+    }
+
+    const handleWindowBlur = (event: Event) => {
+      const element = elementRef.current;
+      if (!element || ignoreEventsRef.current?.(event)) {
+        return;
+      }
+
+      const activeEl = ownerDoc.activeElement;
+      if (!activeEl || activeEl.tagName !== 'IFRAME') {
+        return;
+      }
+
+      if (
+        containsElement(element, activeEl, event) ||
+        isElementIgnored(activeEl, ignoreRefsRef.current, ignoreSelector)
+      ) {
+        return;
+      }
+
+      const currentStack = activeStackRef.current;
+      if (currentStack) {
+        if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
+          return;
+        }
+        handledLayerEvents.add(event);
+        event.stopImmediatePropagation?.();
+      }
+
+      setInteractionState((prev) =>
+        !prev.isInside && prev.isOutside ? prev : { isInside: false, isOutside: true }
+      );
+
+      if (stopPropagation) {
+        event.stopPropagation();
+      }
+
+      invokeOutside(event);
+    };
+
+    addEventListener(ownerWin, 'blur', handleWindowBlur, capture);
+    return () => {
+      removeEventListener(ownerWin, 'blur', handleWindowBlur, capture);
+    };
+  }, [
+    elementRef,
+    enabled,
+    detectIframe,
+    ignoreSelector,
+    stopPropagation,
+    capture,
+    invokeOutside,
+    layerId
+  ]);
+
+  const depth = enabled && activeStack ? activeStack.getDepth(layerId) : 0;
+  const isTopLayer = enabled && activeStack ? activeStack.isTop(layerId) : false;
 
   return {
     ref: elementRef,

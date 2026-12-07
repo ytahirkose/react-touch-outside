@@ -11,6 +11,9 @@ import {
   createLayerStack,
   defaultLayerStack,
   containsElement,
+  isTargetIgnored,
+  isDomNode,
+  isDomElement,
   debounce
 } from './index';
 import type { TouchOutsideRef } from './types';
@@ -845,6 +848,309 @@ describe('react-touch-outside', () => {
 
       fireEvent.click(screen.getByTestId('real-outside'));
       expect(onModalDismiss).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('v1.4 pure StrictMode render, cross-realm, ignoreEvents, and detectIframe', () => {
+    it('maintains accurate nested layer stack order and size under React.StrictMode', () => {
+      const stack = createLayerStack();
+      const onDismissModal = vi.fn();
+      const onDismissDropdown = vi.fn();
+      const onDismissTooltip = vi.fn();
+
+      function StrictTooltip({ open }: { open: boolean }) {
+        const ref = useRef<HTMLDivElement | null>(null);
+        const { depth, isTopLayer } = useDismissableLayer(ref, onDismissTooltip, {
+          enabled: open,
+          stack
+        });
+        if (!open) return null;
+        return (
+          <div ref={ref} data-testid="strict-tooltip">
+            <span data-testid="strict-tooltip-meta">{`${depth}:${isTopLayer}`}</span>
+          </div>
+        );
+      }
+
+      function StrictDropdown({
+        open,
+        tooltipOpen
+      }: {
+        open: boolean;
+        tooltipOpen: boolean;
+      }) {
+        const ref = useRef<HTMLDivElement | null>(null);
+        const { depth, isTopLayer } = useDismissableLayer(ref, onDismissDropdown, {
+          enabled: open,
+          stack
+        });
+        if (!open) return null;
+        return (
+          <div ref={ref} data-testid="strict-dropdown">
+            <span data-testid="strict-dropdown-meta">{`${depth}:${isTopLayer}`}</span>
+            <StrictTooltip open={tooltipOpen} />
+          </div>
+        );
+      }
+
+      function StrictModal() {
+        const [modalOpen, setModalOpen] = useState(true);
+        const [dropdownOpen, setDropdownOpen] = useState(true);
+        const [tooltipOpen, setTooltipOpen] = useState(true);
+        const ref = useRef<HTMLDivElement | null>(null);
+
+        const { depth, isTopLayer } = useDismissableLayer(
+          ref,
+          () => {
+            onDismissModal();
+            setModalOpen(false);
+          },
+          { enabled: modalOpen, stack }
+        );
+
+        return (
+          <div>
+            <div data-testid="strict-outside">Outside</div>
+            {modalOpen && (
+              <div ref={ref} data-testid="strict-modal">
+                <span data-testid="strict-modal-meta">{`${depth}:${isTopLayer}`}</span>
+                <StrictDropdown
+                  open={dropdownOpen}
+                  tooltipOpen={tooltipOpen}
+                />
+                <button onClick={() => setTooltipOpen(false)}>Close Tooltip</button>
+                <button onClick={() => setDropdownOpen(false)}>Close Dropdown</button>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      const { unmount } = render(
+        <React.StrictMode>
+          <StrictModal />
+        </React.StrictMode>
+      );
+
+      expect(stack.size()).toBe(3);
+      expect(screen.getByTestId('strict-modal-meta')).toHaveTextContent('1:false');
+      expect(screen.getByTestId('strict-dropdown-meta')).toHaveTextContent('2:false');
+      expect(screen.getByTestId('strict-tooltip-meta')).toHaveTextContent('3:true');
+
+      // Outside click hits only the topmost nested child component (Tooltip), not Modal
+      fireEvent.click(screen.getByTestId('strict-outside'));
+      expect(onDismissTooltip).toHaveBeenCalledTimes(1);
+      expect(onDismissDropdown).not.toHaveBeenCalled();
+      expect(onDismissModal).not.toHaveBeenCalled();
+
+      unmount();
+      expect(stack.size()).toBe(0);
+    });
+
+    it('supports ignoreEvents predicate across click, Escape, and TouchOutside without listener churn', () => {
+      const onOutside = vi.fn();
+      const addSpy = vi.spyOn(window, 'addEventListener');
+
+      function IgnoreEventsHarness() {
+        const [blockAll, setBlockAll] = useState(true);
+        const { ref } = useTouchOutside<HTMLDivElement>(onOutside, {
+          detectEscapeKey: true,
+          ignoreEvents: (event) =>
+            blockAll || (event.target as HTMLElement | null)?.dataset?.skip === 'yes'
+        });
+
+        return (
+          <div>
+            <div ref={ref} data-testid="panel">
+              Panel
+            </div>
+            <button data-testid="skip-btn" data-skip="yes">
+              Skip
+            </button>
+            <button data-testid="normal-outside">Outside</button>
+            <button data-testid="toggle-block" onClick={() => setBlockAll((v) => !v)}>
+              Toggle
+            </button>
+          </div>
+        );
+      }
+
+      render(<IgnoreEventsHarness />);
+      const initialAdds = addSpy.mock.calls.length;
+
+      // While blockAll is true, outside clicks and Escape are ignored
+      fireEvent.click(screen.getByTestId('normal-outside'));
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onOutside).not.toHaveBeenCalled();
+
+      // Flip blockAll to false -> inline ignoreEvents ref updates without re-binding window listeners
+      fireEvent.click(screen.getByTestId('toggle-block'));
+      expect(addSpy.mock.calls.length).toBe(initialAdds);
+
+      // data-skip="yes" still ignored by latest predicate, normal outside fires
+      fireEvent.click(screen.getByTestId('skip-btn'));
+      expect(onOutside).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId('normal-outside'));
+      expect(onOutside).toHaveBeenCalledTimes(1);
+
+      // TouchOutside forwards ignoreEvents cleanly
+      const onComponentOutside = vi.fn();
+      render(
+        <div>
+          <TouchOutside
+            onOutside={onComponentOutside}
+            ignoreEvents={(e) => (e.target as HTMLElement | null)?.id === 'ignored-id'}
+          >
+            <div>Comp</div>
+          </TouchOutside>
+          <div id="ignored-id" data-testid="comp-ignored">
+            Ignored
+          </div>
+          <div data-testid="comp-outside">Outside</div>
+        </div>
+      );
+      fireEvent.click(screen.getByTestId('comp-ignored'));
+      expect(onComponentOutside).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('comp-outside'));
+      expect(onComponentOutside).toHaveBeenCalledTimes(1);
+    });
+
+    it('detects clicks into external iframes via detectIframe while respecting inside/ignored iframes and layer stack', () => {
+      const onOutside = vi.fn();
+      const stack = createLayerStack();
+
+      function IframeHarness() {
+        const panelRef = useRef<HTMLDivElement | null>(null);
+        const ignoredIframeRef = useRef<HTMLIFrameElement | null>(null);
+
+        useDismissableLayer(panelRef, onOutside, {
+          stack,
+          detectIframe: true,
+          ignoreRefs: [ignoredIframeRef],
+          ignoreSelector: '[data-ignore-iframe="true"]'
+        });
+
+        return (
+          <div>
+            <div ref={panelRef} data-testid="panel">
+              <iframe data-testid="inside-iframe" title="Inside" />
+            </div>
+            <iframe data-testid="external-iframe" title="External" />
+            <iframe ref={ignoredIframeRef} data-testid="ignored-ref-iframe" title="IgnoredRef" />
+            <iframe
+              data-testid="ignored-selector-iframe"
+              data-ignore-iframe="true"
+              title="IgnoredSel"
+            />
+            <button data-testid="regular-btn">Button</button>
+          </div>
+        );
+      }
+
+      render(<IframeHarness />);
+
+      const insideIframe = screen.getByTestId('inside-iframe');
+      const externalIframe = screen.getByTestId('external-iframe');
+      const ignoredRefIframe = screen.getByTestId('ignored-ref-iframe');
+      const ignoredSelectorIframe = screen.getByTestId('ignored-selector-iframe');
+      const regularBtn = screen.getByTestId('regular-btn');
+
+      // Focus on regular button -> blur does not fire
+      Object.defineProperty(document, 'activeElement', { configurable: true, value: regularBtn });
+      fireEvent.blur(window);
+      expect(onOutside).not.toHaveBeenCalled();
+
+      // Focus on inside iframe -> blur does not fire
+      Object.defineProperty(document, 'activeElement', { configurable: true, value: insideIframe });
+      fireEvent.blur(window);
+      expect(onOutside).not.toHaveBeenCalled();
+
+      // Focus on ignored-ref iframe -> blur does not fire
+      Object.defineProperty(document, 'activeElement', {
+        configurable: true,
+        value: ignoredRefIframe
+      });
+      fireEvent.blur(window);
+      expect(onOutside).not.toHaveBeenCalled();
+
+      // Focus on ignored-selector iframe -> blur does not fire
+      Object.defineProperty(document, 'activeElement', {
+        configurable: true,
+        value: ignoredSelectorIframe
+      });
+      fireEvent.blur(window);
+      expect(onOutside).not.toHaveBeenCalled();
+
+      // Focus on external iframe -> blur fires onOutside!
+      Object.defineProperty(document, 'activeElement', { configurable: true, value: externalIframe });
+      fireEvent.blur(window);
+      expect(onOutside).toHaveBeenCalledTimes(1);
+
+      delete (document as { activeElement?: Element | null }).activeElement;
+    });
+
+    it('supports cross-realm DOM nodes and binds listeners to ownerDocument / ownerDocument.defaultView', () => {
+      const iframe = document.createElement('iframe');
+      document.body.appendChild(iframe);
+      const iframeDoc = iframe.contentDocument!;
+      const iframeWin = iframe.contentWindow!;
+
+      const iframeHost = iframeDoc.createElement('div');
+      const iframeChild = iframeDoc.createElement('span');
+      iframeChild.setAttribute('data-cross-ignore', 'true');
+      iframeHost.appendChild(iframeChild);
+      iframeDoc.body.appendChild(iframeHost);
+
+      // Cross-realm nodes are NOT instanceof parent window.Node / Element, yet duck-typed guards succeed
+      expect(iframeHost instanceof Node).toBe(false);
+      expect(isDomNode(iframeHost)).toBe(true);
+      expect(isDomElement(iframeHost)).toBe(true);
+      expect(containsElement(iframeHost, iframeChild)).toBe(true);
+      expect(
+        isTargetIgnored(
+          { target: iframeChild } as unknown as Event,
+          undefined,
+          '[data-cross-ignore="true"]'
+        )
+      ).toBe(true);
+
+      // Listeners bind to iframeWin & iframeDoc when component is mounted in iframeDocument
+      const iframeContainer = iframeDoc.createElement('div');
+      const iframeOutside = iframeDoc.createElement('div');
+      iframeDoc.body.appendChild(iframeContainer);
+      iframeDoc.body.appendChild(iframeOutside);
+
+      const onOutside = vi.fn();
+      const parentOutside = document.createElement('div');
+      document.body.appendChild(parentOutside);
+
+      const { unmount } = render(
+        <TouchOutside onOutside={onOutside} detectEscapeKey>
+          <div>Cross-Document Box</div>
+        </TouchOutside>,
+        { container: iframeContainer }
+      );
+
+      // Clicking in parent document does NOT trigger iframe-scoped listener
+      fireEvent.click(parentOutside);
+      expect(onOutside).not.toHaveBeenCalled();
+
+      // Clicking outside inside iframe document triggers via iframeWin
+      act(() => {
+        iframeOutside.dispatchEvent(new iframeWin.MouseEvent('click', { bubbles: true }));
+      });
+      expect(onOutside).toHaveBeenCalledTimes(1);
+
+      // Pressing Escape on iframeDoc triggers via ownerDocument
+      act(() => {
+        iframeDoc.dispatchEvent(new iframeWin.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(onOutside).toHaveBeenCalledTimes(2);
+
+      unmount();
+      parentOutside.remove();
+      iframe.remove();
     });
   });
 });

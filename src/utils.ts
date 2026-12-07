@@ -52,7 +52,31 @@ export function debounce<T extends (...args: any[]) => any>(
 }
 
 /**
- * Check if element contains the target element (Shadow DOM aware when event is supplied)
+ * Cross-realm / iframe-safe DOM Node type guard
+ */
+export function isDomNode(value: unknown): value is Node {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { nodeType?: unknown }).nodeType === 'number' &&
+    typeof (value as { nodeName?: unknown }).nodeName === 'string'
+  );
+}
+
+/**
+ * Cross-realm / iframe-safe DOM Element type guard
+ */
+export function isDomElement(value: unknown): value is Element {
+  return (
+    isDomNode(value) &&
+    value.nodeType === 1 &&
+    typeof (value as { matches?: unknown }).matches === 'function' &&
+    typeof (value as { closest?: unknown }).closest === 'function'
+  );
+}
+
+/**
+ * Check if element contains the target element (Shadow DOM & cross-realm aware when event is supplied)
  */
 export function containsElement(
   element: HTMLElement | null,
@@ -70,7 +94,7 @@ export function containsElement(
     }
   }
 
-  if (!target || typeof Node === 'undefined' || !(target instanceof Node)) {
+  if (!isDomNode(target)) {
     return false;
   }
 
@@ -78,7 +102,7 @@ export function containsElement(
 }
 
 function safeElementMatchesSelector(node: unknown, selector: string): boolean {
-  if (typeof Element === 'undefined' || !(node instanceof Element)) {
+  if (!isDomElement(node)) {
     return false;
   }
   try {
@@ -89,15 +113,14 @@ function safeElementMatchesSelector(node: unknown, selector: string): boolean {
 }
 
 /**
- * Check whether an event target should be ignored via ignoreRefs or ignoreSelector
+ * Check whether a target node should be ignored via ignoreRefs or ignoreSelector
  */
-export function isTargetIgnored(
-  event: Event,
+export function isElementIgnored(
+  target: EventTarget | null,
   ignoreRefs?: Array<RefObject<HTMLElement | null>>,
-  ignoreSelector?: string
+  ignoreSelector?: string,
+  event?: Event
 ): boolean {
-  const target = event.target;
-
   if (ignoreRefs && ignoreRefs.length > 0) {
     for (const ref of ignoreRefs) {
       if (ref.current && containsElement(ref.current, target, event)) {
@@ -112,14 +135,13 @@ export function isTargetIgnored(
       return true;
     }
     if (
-      typeof Node !== 'undefined' &&
-      target instanceof Node &&
+      isDomNode(target) &&
       target.parentElement &&
       safeElementMatchesSelector(target.parentElement, trimmedSelector)
     ) {
       return true;
     }
-    if (typeof event.composedPath === 'function') {
+    if (event && typeof event.composedPath === 'function') {
       for (const node of event.composedPath()) {
         if (safeElementMatchesSelector(node, trimmedSelector)) {
           return true;
@@ -129,6 +151,17 @@ export function isTargetIgnored(
   }
 
   return false;
+}
+
+/**
+ * Check whether an event target should be ignored via ignoreRefs or ignoreSelector
+ */
+export function isTargetIgnored(
+  event: Event,
+  ignoreRefs?: Array<RefObject<HTMLElement | null>>,
+  ignoreSelector?: string
+): boolean {
+  return isElementIgnored(event.target, ignoreRefs, ignoreSelector, event);
 }
 
 /**

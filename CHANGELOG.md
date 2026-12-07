@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 - 2026-12-07
+
+### Features
+- **Event Predicate Filtering (`ignoreEvents`):** Added `ignoreEvents?: (event: Event) => boolean` (stored in a stable ref) across `useTouchOutside`, `useDismissableLayer`, and `TouchOutside` to skip specific outside, Escape, or iframe-blur events without listener churn.
+- **External Iframe Click Detection (`detectIframe`):** Added `detectIframe?: boolean` (default `false`) to detect focus moving into external `<iframe>` elements via `ownerWin` `'blur'` while respecting inside iframes, `ignoreRefs`/`ignoreSelector`, `ignoreEvents`, and active `LayerStack` order.
+
+### Fixes
+- **Pure Render in StrictMode & Concurrent Mode:** Removed render-body mutation of `layerActivationSeq` and `activationSeqRef.current`, managing `LayerStack` registration and DOM-descendant ordering strictly inside `useIsomorphicLayoutEffect`.
+- **Cross-Realm & Cross-Document Safety:** Added duck-typed `isDomNode` / `isDomElement` guards in `src/utils.ts` (replacing global `instanceof Node` / `instanceof Element` checks) and bound pointer/touch, Escape, and iframe-blur listeners to `elementRef.current?.ownerDocument` and `ownerDoc?.defaultView`.
+
 ## 1.3.0 - 2026-12-06
 
 ### Features

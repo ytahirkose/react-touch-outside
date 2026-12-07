@@ -29,6 +29,10 @@ export interface TouchOutsideOptions {
   ignoreRefs?: Array<RefObject<HTMLElement | null>>;
   /** CSS selector for elements that should be ignored on outside click */
   ignoreSelector?: string;
+  /** Optional predicate to ignore specific events from triggering outside callbacks */
+  ignoreEvents?: (event: Event) => boolean;
+  /** Detect clicks/focus moving into external <iframe> elements via window blur (default: false) */
+  detectIframe?: boolean;
   /** Trigger the outside callback when the Escape key is pressed (default: false) */
   detectEscapeKey?: boolean;
   /** Ergonomic alias for `detectEscapeKey` (overrides `detectEscapeKey` when provided) */

@@ -1,8 +1,6 @@
-export {
-  useTouchOutside,
-  useTouchOutsideNative,
-  useDismissableLayer
-} from './useTouchOutside';
+export { useTouchOutside, useDismissableLayer, TAP_MOVE_THRESHOLD_PX } from './useTouchOutside';
+export { useTouchOutsideNative, TouchOutsideProvider } from './native';
+export type { TouchOutsideProviderProps } from './native';
 export { TouchOutside, TouchOutsideNative } from './TouchOutside';
 export { createLayerStack, defaultLayerStack } from './layerStack';
 export type { LayerStack, LayerId } from './layerStack';

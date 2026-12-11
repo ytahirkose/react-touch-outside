@@ -75,6 +75,8 @@ export interface TouchOutsideNativeOptions extends Omit<TouchOutsideOptions, 'ev
 export interface TouchOutsideNativeReturn extends Omit<TouchOutsideReturn<any>, 'ref'> {
   /** Ref to attach to the React Native element you want to monitor */
   ref: RefObject<any>;
+  /** Spread onto the monitored React Native view; marks touches that start inside it */
+  touchProps: { onTouchStartCapture: (event: any) => void };
 }
 
 // Component props types
@@ -85,8 +87,8 @@ export interface TouchOutsideProps extends TouchOutsideOptions {
   className?: string;
   /** Inline styles */
   style?: React.CSSProperties;
-  /** Component to render as (default: 'div') */
-  as?: keyof React.JSX.IntrinsicElements;
+  /** Element type or component to render as (default: 'div') */
+  as?: React.ElementType;
   /** Additional props to pass to the wrapper element */
   wrapperProps?: Record<string, any>;
 }
@@ -103,6 +105,9 @@ export interface TouchOutsideRef {
 export interface TouchOutsideNativeProps extends Omit<TouchOutsideProps, 'as' | 'className' | 'style'> {
   /** React Native style object */
   style?: any;
-  /** React Native component to render as */
-  as?: React.ComponentType<any>;
+  /**
+   * Host component to render as. Required on React Native (pass `View` from 'react-native');
+   * defaults to 'div' on the web.
+   */
+  as?: React.ElementType;
 }

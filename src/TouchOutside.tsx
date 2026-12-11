@@ -1,5 +1,18 @@
-import React, { forwardRef, useImperativeHandle } from 'react';
+import React, { forwardRef, useContext, useImperativeHandle, useMemo, type Ref } from 'react';
 import { useTouchOutside } from './useTouchOutside';
+import { NativeLayerAncestorsContext, useNativeLayer } from './native';
+import { devWarn, isReactNative } from './utils';
+
+function mergeRefs<T>(own: { current: T | null }, user?: Ref<T>): (node: T | null) => void {
+  return (node) => {
+    own.current = node;
+    if (typeof user === 'function') {
+      user(node);
+    } else if (user && typeof user === 'object') {
+      (user as { current: T | null }).current = node;
+    }
+  };
+}
 import type { TouchOutsideProps, TouchOutsideRef, TouchOutsideNativeProps } from './types';
 
 /**
@@ -39,13 +52,17 @@ export const TouchOutside = forwardRef<TouchOutsideRef, TouchOutsideProps>(
       [elementRef, isInside, isOutside]
     );
 
+    const userRef = wrapperProps.ref;
+    const mergedRef = useMemo(() => mergeRefs(elementRef, userRef), [elementRef, userRef]);
+
     return React.createElement(
       as,
       {
-        ref: elementRef,
         className,
         style,
-        ...wrapperProps
+        ...wrapperProps,
+        // Our ref must always be attached (wrapperProps.ref used to silently replace it).
+        ref: mergedRef
       },
       children
     );
@@ -55,29 +72,41 @@ export const TouchOutside = forwardRef<TouchOutsideRef, TouchOutsideProps>(
 TouchOutside.displayName = 'TouchOutside';
 
 /**
- * React Native specific TouchOutside component
+ * React Native flavour of `TouchOutside`.
+ *
+ * On React Native it must be rendered inside a `<TouchOutsideProvider as={View}>` and given a host
+ * component via `as` (e.g. `as={View}`); without `as` it renders its children unwrapped, disables
+ * detection and logs a development warning. On the web it renders `as` (default `'div'`) and
+ * behaves like `TouchOutside` with `eventType: 'touchstart'` unless another `eventType` is given.
  */
 export const TouchOutsideNative = forwardRef<TouchOutsideRef, TouchOutsideNativeProps>(
-  (
-    {
-      children,
-      style,
-      as = 'View' as any,
-      wrapperProps = {},
-      onOutside,
+  ({ children, style, as, wrapperProps = {}, onOutside, onInside, ...options }, ref) => {
+    const native = isReactNative();
+    const missingNativeHost = native && !as;
+    const ancestors = useContext(NativeLayerAncestorsContext);
+
+    const enabled = (options.enabled ?? true) && !missingNativeHost;
+    const eventType = options.eventType ?? 'touchstart';
+
+    const web = useTouchOutside<any>((event) => onOutside?.(event), {
+      ...options,
+      eventType,
       onInside,
-      ...options
-    },
-    ref
-  ) => {
-    const { ref: elementRef, isInside, isOutside } = useTouchOutside<any>(
-      (event) => onOutside?.(event),
-      {
-        ...options,
-        eventType: 'touchstart',
-        onInside
-      }
-    );
+      enabled: enabled && !native
+    });
+
+    const nativeLayer = useNativeLayer((event) => onOutside?.(event), {
+      enabled: enabled && native,
+      eventType,
+      stack: options.stack,
+      debounceMs: options.debounceMs,
+      ignoreEvents: options.ignoreEvents,
+      onInside
+    });
+
+    const isInside = native ? nativeLayer.isInside : web.isInside;
+    const isOutside = native ? nativeLayer.isOutside : web.isOutside;
+    const elementRef = web.ref;
 
     useImperativeHandle(
       ref,
@@ -91,14 +120,42 @@ export const TouchOutsideNative = forwardRef<TouchOutsideRef, TouchOutsideNative
       [elementRef, isInside, isOutside]
     );
 
+    const childAncestors = useMemo(
+      () => [...ancestors, nativeLayer.id],
+      [ancestors, nativeLayer.id]
+    );
+
+    const userRef = wrapperProps.ref;
+    const mergedRef = useMemo(() => mergeRefs(elementRef, userRef), [elementRef, userRef]);
+
+    if (missingNativeHost) {
+      devWarn(
+        'native-as',
+        '<TouchOutsideNative> needs a host component on React Native: pass `as={View}` ' +
+          "(import { View } from 'react-native'). Outside detection is disabled until then."
+      );
+      return React.createElement(React.Fragment, null, children);
+    }
+
+    const userTouchStartCapture = wrapperProps.onTouchStartCapture;
+    const markInside = nativeLayer.touchProps.onTouchStartCapture;
+
     return React.createElement(
-      as,
-      {
-        ref: elementRef,
-        style,
-        ...wrapperProps
-      },
-      children
+      NativeLayerAncestorsContext.Provider,
+      { value: childAncestors },
+      React.createElement(
+        as ?? 'div',
+        {
+          style,
+          ...wrapperProps,
+          ref: mergedRef,
+          onTouchStartCapture: (event: any) => {
+            markInside(event);
+            userTouchStartCapture?.(event);
+          }
+        },
+        children
+      )
     );
   }
 );

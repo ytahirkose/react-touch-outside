@@ -1,22 +1,38 @@
 import React, { useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
-import { useTouchOutside } from 'react-touch-outside'
+import {
+  TouchOutsideProvider,
+  TouchOutsideNative,
+  useTouchOutsideNative
+} from 'react-touch-outside'
 
-// React Native Example
+// React Native has no document-level touch events, so outside detection needs ONE
+// <TouchOutsideProvider as={View}> around your app (or screen). It observes every touch with
+// onTouchStartCapture / onTouchEndCapture without becoming the responder.
+export default function App() {
+  return (
+    <TouchOutsideProvider as={View} style={{ flex: 1 }}>
+      <MobileModal />
+      <MobileDropdown />
+    </TouchOutsideProvider>
+  )
+}
+
+// Hook API: attach `ref` AND spread `touchProps` onto the monitored View.
 function MobileModal() {
   const [isOpen, setIsOpen] = useState(false)
 
-  const { ref, isOutside } = useTouchOutside(() => {
-    console.log('Touched outside modal')
+  const { ref, touchProps, isOutside } = useTouchOutsideNative(() => {
     setIsOpen(false)
   }, {
     enabled: isOpen,
-    eventType: 'touchstart' // Use touch events for React Native
+    // 'touchend' = tap semantics: a touch that turns into a scroll (moves > 10pt) is ignored
+    eventType: 'touchend'
   })
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.button}
         onPress={() => setIsOpen(true)}
       >
@@ -25,7 +41,7 @@ function MobileModal() {
 
       {isOpen && (
         <View style={styles.overlay}>
-          <View ref={ref} style={styles.modal}>
+          <View ref={ref} {...touchProps} style={styles.modal}>
             <Text style={styles.title}>Mobile Modal</Text>
             <Text style={styles.subtitle}>Touch outside to close</Text>
             <Text style={styles.status}>
@@ -38,21 +54,20 @@ function MobileModal() {
   )
 }
 
-// React Native Dropdown Example
+// Component API: pass the host component via `as={View}`.
 function MobileDropdown() {
   const [isOpen, setIsOpen] = useState(false)
 
-  const { ref } = useTouchOutside(() => {
-    setIsOpen(false)
-  }, {
-    eventType: 'touchstart',
-    debounceMs: 50 // Reduce touch sensitivity
-  })
-
   return (
     <View style={styles.container}>
-      <View ref={ref} style={styles.dropdownContainer}>
-        <TouchableOpacity 
+      <TouchOutsideNative
+        as={View}
+        enabled={isOpen}
+        eventType="touchend"
+        onOutside={() => setIsOpen(false)}
+        style={styles.dropdownContainer}
+      >
+        <TouchableOpacity
           style={styles.dropdownButton}
           onPress={() => setIsOpen(!isOpen)}
         >
@@ -63,27 +78,18 @@ function MobileDropdown() {
 
         {isOpen && (
           <View style={styles.dropdownMenu}>
-            <TouchableOpacity 
-              style={styles.dropdownItem}
-              onPress={() => setIsOpen(false)}
-            >
-              <Text style={styles.dropdownItemText}>Option 1</Text>
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.dropdownItem}
-              onPress={() => setIsOpen(false)}
-            >
-              <Text style={styles.dropdownItemText}>Option 2</Text>
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.dropdownItem}
-              onPress={() => setIsOpen(false)}
-            >
-              <Text style={styles.dropdownItemText}>Option 3</Text>
-            </TouchableOpacity>
+            {['Option 1', 'Option 2', 'Option 3'].map((label) => (
+              <TouchableOpacity
+                key={label}
+                style={styles.dropdownItem}
+                onPress={() => setIsOpen(false)}
+              >
+                <Text style={styles.dropdownItemText}>{label}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
         )}
-      </View>
+      </TouchOutsideNative>
     </View>
   )
 }

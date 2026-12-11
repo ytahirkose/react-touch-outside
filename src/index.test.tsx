@@ -692,6 +692,7 @@ describe('react-touch-outside', () => {
       render(<TouchIsolationHarness />);
       const touchOutside = screen.getByTestId('touch-outside');
       fireEvent.touchStart(touchOutside);
+      fireEvent.touchEnd(touchOutside);
       expect(screen.queryByTestId('stack-a-layer')).not.toBeInTheDocument();
       expect(screen.getByTestId('default-layer')).toBeInTheDocument();
 
@@ -1059,11 +1060,17 @@ describe('react-touch-outside', () => {
       // Focus on regular button -> blur does not fire
       Object.defineProperty(document, 'activeElement', { configurable: true, value: regularBtn });
       fireEvent.blur(window);
+      act(() => {
+        vi.runOnlyPendingTimers();
+      });
       expect(onOutside).not.toHaveBeenCalled();
 
       // Focus on inside iframe -> blur does not fire
       Object.defineProperty(document, 'activeElement', { configurable: true, value: insideIframe });
       fireEvent.blur(window);
+      act(() => {
+        vi.runOnlyPendingTimers();
+      });
       expect(onOutside).not.toHaveBeenCalled();
 
       // Focus on ignored-ref iframe -> blur does not fire
@@ -1072,6 +1079,9 @@ describe('react-touch-outside', () => {
         value: ignoredRefIframe
       });
       fireEvent.blur(window);
+      act(() => {
+        vi.runOnlyPendingTimers();
+      });
       expect(onOutside).not.toHaveBeenCalled();
 
       // Focus on ignored-selector iframe -> blur does not fire
@@ -1080,11 +1090,17 @@ describe('react-touch-outside', () => {
         value: ignoredSelectorIframe
       });
       fireEvent.blur(window);
+      act(() => {
+        vi.runOnlyPendingTimers();
+      });
       expect(onOutside).not.toHaveBeenCalled();
 
       // Focus on external iframe -> blur fires onOutside!
       Object.defineProperty(document, 'activeElement', { configurable: true, value: externalIframe });
       fireEvent.blur(window);
+      act(() => {
+        vi.runOnlyPendingTimers();
+      });
       expect(onOutside).toHaveBeenCalledTimes(1);
 
       delete (document as { activeElement?: Element | null }).activeElement;

@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+- **`"use client"` directive restored in the build output.** tsup's tree-shaking pass dropped the esbuild banner, so published bundles lacked the directive needed by the Next.js App Router. It is now prepended after the build.
+- **React Native actually works now:** the hook used to attach listeners only on the web, so on React Native nothing was ever detected (and `isReactNative() ? ownerDoc : ownerWin` was dead code). Added `TouchOutsideProvider` — render it once at the app root with `as={View}`; it observes touches with `onTouchStartCapture` / `onTouchEndCapture`. `TouchOutsideNative` / `useTouchOutsideNative` register with it (the hook now also returns `touchProps` to spread on the monitored view). Supports `enabled`, `eventType` (`touchstart` = immediate, `touchend`/`click` = tap with 10pt movement threshold), `onOutside`, `onInside`, `debounceMs`, `ignoreEvents` and `stack` (nested layers ordered parent → child). Missing provider / missing `as` logs a development warning.
+- **`TouchOutsideNative`:** no longer defaults `as` to the invalid host string `'View'` (renders `'div'` on the web; on React Native `as={View}` is required) and no longer overrides a user-supplied `eventType` (default is still `'touchstart'`).
+- **Scrolling no longer dismisses on touch devices:** in `'click'` mode the implicitly added `touchstart` listener dismissed as soon as a finger touched outside, so starting a scroll outside closed popovers. Touches are now evaluated as taps: `touchstart` records the start point and the interaction is handled on `touchend` only if the finger moved < 10px (`TAP_MOVE_THRESHOLD_PX`) and the touch was not cancelled or multi-finger. The following ghost `click` is still deduplicated. Explicit `eventType: 'touchstart'` keeps immediate dismissal.
+- **Layer stack no longer starves other listeners:** stacked layers called `stopImmediatePropagation()` on outside clicks/touches, `Escape` and iframe blur, preventing unrelated `window`/`document` listeners from running. Only-the-top-layer handling now relies solely on per-event marking; use `stopPropagation: true` to stop events explicitly.
+- **`detectIframe`:** `document.activeElement` is now read one tick after the window `blur` (some browsers only update it afterwards); the pending check is cleared on unmount / option change.
+- **`ignoreSelector`** is kept in a ref, so changing it no longer tears down and re-attaches window listeners.
+- **`TouchOutside` `wrapperProps.ref`** no longer replaces the internal ref (which silently broke detection); both refs now receive the element.
+- **Types:** `TouchOutsideProps['as']` / `TouchOutsideNativeProps['as']` are now `React.ElementType` instead of `keyof React.JSX.IntrinsicElements` / `ComponentType`, so the declarations work with older `@types/react` that lack the `React.JSX` namespace (peer range `react >=16.8` is accurate: the build does not use `react/jsx-runtime`).
+- **Packaging:** `exports` now points `require` consumers at `index.d.cts` (the package is `"type": "module"`); `.npmignore` no longer lists `CHANGELOG.md`, which `files` publishes.
+
+### Docs
+- README, GUIDE, SUMMARY and `examples/react-native-example.tsx` describe the real React Native setup; bundle-size figures updated (~5.0 KB gzipped ESM).
+
 ## 1.4.0 - 2026-12-07
 
 ### Features

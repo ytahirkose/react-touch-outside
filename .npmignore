@@ -27,8 +27,8 @@ tsup.config.*
 tsconfig.json
 
 # Documentation
+# NOTE: CHANGELOG.md is intentionally published (it is listed in package.json "files").
 CONTRIBUTING.md
-CHANGELOG.md
 
 # Development dependencies
 node_modules/

@@ -3,12 +3,12 @@
 ## ✅ Completed Features
 
 ### 🌐 Universal Compatibility
-- ✅ Works with React (web) and React Native
+- ✅ Works with React (web) out of the box
+- ✅ React Native via a root `<TouchOutsideProvider as={View}>` (RN has no document-level events)
 - ✅ Automatic platform detection
-- ✅ Optimized event handling for both environments
 
 ### ⚡ Performance Optimized
-- ✅ Minimal bundle size: **1.037KB gzipped** (2.312KB minified)
+- ✅ Small bundle: **~5.0KB gzipped** (~13.7KB minified ESM, whole package; tree-shakeable)
 - ✅ Tree-shakeable exports
 - ✅ Efficient event handling with debouncing support
 - ✅ Minimal re-renders with optimized hooks
@@ -61,20 +61,23 @@ const { ref, isInside, isOutside } = useTouchOutside((event) => {
 
 ### React Native Support
 ```tsx
-const { ref } = useTouchOutsideNative((event) => {
+// once, at the app root
+<TouchOutsideProvider as={View} style={{ flex: 1 }}>{app}</TouchOutsideProvider>
+
+// in a component
+const { ref, touchProps } = useTouchOutsideNative(() => {
   console.log('Touched outside!')
-}, {
-  eventType: 'touchstart'
-})
+}, { eventType: 'touchend' })
+return <View ref={ref} {...touchProps} />
 ```
 
 ## 📊 Bundle Analysis
 
-- **ESM Build**: 2.312KB (minified)
-- **ESM Gzipped**: 1.037KB
-- **CJS Build**: 2.521KB (minified)  
-- **CJS Gzipped**: 1.124KB
-- **TypeScript Definitions**: 5.794KB
+- **ESM Build**: ~13.7KB (minified)
+- **ESM Gzipped**: ~5.0KB
+- **CJS Build**: ~14.0KB (minified)
+- **CJS Gzipped**: ~5.0KB
+- **TypeScript Definitions**: ~9.9KB (`.d.ts` for ESM, `.d.cts` for CJS)
 - **Zero Runtime Dependencies** (except React/React Native)
 - **Tree-shakeable**: Import only what you need
 
@@ -98,7 +101,7 @@ const { ref } = useTouchOutsideNative((event) => {
 ## 🔧 Configuration Options
 
 - `enabled`: Enable/disable the hook
-- `eventType`: Choose event type ('click', 'touchstart', 'mousedown')
+- `eventType`: Choose event type ('click', 'pointerdown', 'mousedown', 'mouseup', 'touchstart', 'touchend')
 - `capture`: Use capture phase
 - `stopPropagation`: Stop event propagation
 - `debounceMs`: Debounce delay
@@ -108,7 +111,7 @@ const { ref } = useTouchOutsideNative((event) => {
 ## 📱 Platform Support
 
 - **React Web**: Full support with click and touch events
-- **React Native**: Optimized touch handling
+- **React Native**: Requires `<TouchOutsideProvider as={View}>` at the root
 - **Mobile Web**: Enhanced touch event support
 - **Desktop**: Mouse and keyboard support
 
@@ -147,7 +150,7 @@ The package is fully ready for npm publication with:
 
 `react-touch-outside` is a modern, performant, and feature-rich npm package that provides:
 
-- **Universal compatibility** across React and React Native
+- **Web-first** outside detection, with React Native support through `TouchOutsideProvider`
 - **Optimal performance** with minimal bundle size
 - **Developer experience** with full TypeScript support
 - **Flexibility** with multiple APIs and configuration options

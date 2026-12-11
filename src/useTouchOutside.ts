@@ -16,6 +16,7 @@ import type {
 } from './types';
 import { defaultLayerStack, type LayerId, type LayerStack } from './layerStack';
 import {
+  devWarn,
   isReactNative,
   isWeb,
   debounce,
@@ -28,6 +29,8 @@ import {
 } from './utils';
 
 const TOUCH_CLICK_DEDUPE_WINDOW_MS = 500;
+/** Max finger travel (px) between touchstart and touchend for a touch to count as a tap. */
+export const TAP_MOVE_THRESHOLD_PX = 10;
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface CommitPushEntry {
@@ -148,14 +151,17 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   const onInsideRef = useRef(onInside);
   const ignoreRefsRef = useRef(ignoreRefs);
   const ignoreEventsRef = useRef(ignoreEvents);
+  const ignoreSelectorRef = useRef(ignoreSelector);
   const activeStackRef = useRef(activeStack);
   const lastTouchTimeRef = useRef(0);
+  const tapStartRef = useRef<{ x: number; y: number; valid: boolean } | null>(null);
 
   callbackRef.current = callback;
   onOutsideRef.current = onOutside;
   onInsideRef.current = onInside;
   ignoreRefsRef.current = ignoreRefs;
   ignoreEventsRef.current = ignoreEvents;
+  ignoreSelectorRef.current = ignoreSelector;
   activeStackRef.current = activeStack;
 
   const invokeOutside = useMemo(() => {
@@ -215,14 +221,15 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       const currentStack = activeStackRef.current;
 
-      if (event.type === 'touchstart') {
+      const isTouchEvent = event.type === 'touchstart' || event.type === 'touchend';
+      if (isTouchEvent) {
         lastTouchTimeRef.current = Date.now();
       } else if (event.type === 'click') {
         if (
           lastTouchTimeRef.current > 0 &&
           Date.now() - lastTouchTimeRef.current < TOUCH_CLICK_DEDUPE_WINDOW_MS
         ) {
-          // Ignore synthetic click immediately following touchstart on mobile browsers
+          // Ignore synthetic (ghost) click immediately following a handled touch on mobile browsers
           lastTouchTimeRef.current = 0;
           return;
         }
@@ -244,7 +251,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         }
       }
 
-      const isIgnored = isTargetIgnored(event, ignoreRefsRef.current, ignoreSelector);
+      const isIgnored = isTargetIgnored(event, ignoreRefsRef.current, ignoreSelectorRef.current);
       const isInside = isIgnored || containsElement(element, event.target, event);
       const isOutside = !isInside;
 
@@ -253,14 +260,16 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
           if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
             return;
           }
+          // Mark the event as handled so lower layers sharing this stack skip it. We intentionally
+          // do NOT call stopImmediatePropagation(): other (unrelated) listeners on the window must
+          // still receive the event. Use the `stopPropagation` option to opt into stopping it.
           handledLayerEvents.add(event);
-          if (event.type === 'touchstart') {
+          if (isTouchEvent) {
             stackLastTouchDismissTime.set(currentStack, {
               time: Date.now(),
               dedupedEvent: null
             });
           }
-          event.stopImmediatePropagation?.();
         }
 
         setInteractionState((prev) =>
@@ -278,7 +287,73 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         onInsideRef.current?.(event);
       }
     },
-    [elementRef, enabled, stopPropagation, invokeOutside, ignoreSelector, layerId]
+    [elementRef, enabled, stopPropagation, invokeOutside, layerId]
+  );
+
+  // Implicit mobile tap detection used when `click` is requested without explicit touch events.
+  // `touchstart` only records the start point; the interaction is evaluated on `touchend` when
+  // the finger moved less than TAP_MOVE_THRESHOLD_PX (so a touch that starts a scroll outside
+  // does not dismiss). The following synthetic click is then deduplicated.
+  const handleTapTouch = useCallback(
+    (event: Event) => {
+      const touchEvent = event as TouchEvent;
+      if (event.type === 'touchstart') {
+        const point = touchEvent.touches?.[0] ?? touchEvent.changedTouches?.[0];
+        const multiTouch = (touchEvent.touches?.length ?? 1) > 1;
+        if (tapStartRef.current && multiTouch) {
+          tapStartRef.current.valid = false;
+          return;
+        }
+        tapStartRef.current = {
+          x: point?.clientX ?? 0,
+          y: point?.clientY ?? 0,
+          valid: !multiTouch
+        };
+        return;
+      }
+
+      if (event.type === 'touchmove') {
+        const start = tapStartRef.current;
+        const point = touchEvent.touches?.[0] ?? touchEvent.changedTouches?.[0];
+        if (start && point) {
+          const dx = (point.clientX ?? 0) - start.x;
+          const dy = (point.clientY ?? 0) - start.y;
+          if (dx * dx + dy * dy > TAP_MOVE_THRESHOLD_PX * TAP_MOVE_THRESHOLD_PX) {
+            start.valid = false;
+          }
+        }
+        return;
+      }
+
+      if (event.type === 'touchcancel') {
+        tapStartRef.current = null;
+        return;
+      }
+
+      // touchend
+      const start = tapStartRef.current;
+      if ((touchEvent.touches?.length ?? 0) > 0) {
+        // Other fingers still down: wait for the last one to lift.
+        if (start) {
+          start.valid = false;
+        }
+        return;
+      }
+      tapStartRef.current = null;
+      if (!start || !start.valid) {
+        return;
+      }
+      const point = touchEvent.changedTouches?.[0];
+      if (point) {
+        const dx = (point.clientX ?? 0) - start.x;
+        const dy = (point.clientY ?? 0) - start.y;
+        if (dx * dx + dy * dy > TAP_MOVE_THRESHOLD_PX * TAP_MOVE_THRESHOLD_PX) {
+          return;
+        }
+      }
+      handleInteraction(event);
+    },
+    [handleInteraction]
   );
 
   const eventKey = Array.isArray(eventType) ? eventType.join(',') : eventType;
@@ -292,8 +367,17 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     const ownerDoc =
       elementRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
     const ownerWin = ownerDoc?.defaultView ?? (typeof window !== 'undefined' ? window : null);
-    const target: EventTarget | null = isReactNative() ? ownerDoc : ownerWin;
-    if (!target) {
+    const target: EventTarget | null = ownerWin;
+    // React Native has no document/window event API: the DOM path is web-only.
+    // React Native support goes through <TouchOutsideProvider> (see TouchOutsideNative).
+    if (!target || !isWeb()) {
+      if (isReactNative()) {
+        devWarn(
+          'web-hook-on-native',
+          'useTouchOutside / TouchOutside only work with DOM events. On React Native use ' +
+            '<TouchOutsideProvider as={View}> with TouchOutsideNative or useTouchOutsideNative.'
+        );
+      }
       return;
     }
 
@@ -301,28 +385,32 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       Array.isArray(eventType) ? eventType : [eventType]
     ) as TouchOutsideEventType[];
     const eventList = new Set<string>(requestedTypes);
+    const tapEvents =
+      eventList.has('click') && !eventList.has('touchstart') && !eventList.has('touchend')
+        ? ['touchstart', 'touchmove', 'touchend', 'touchcancel']
+        : [];
 
-    if (isWeb() && eventList.has('click') && !eventList.has('touchstart')) {
-      eventList.add('touchstart');
+    for (const evt of eventList) {
+      const isTouchEvent = evt === 'touchstart' || evt === 'touchend';
+      const listenerOptions: boolean | AddEventListenerOptions =
+        isTouchEvent && !stopPropagation ? { capture, passive: true } : capture;
+      addEventListener(target, evt, handleInteraction, listenerOptions);
     }
-
-    if (isWeb()) {
-      for (const evt of eventList) {
-        const isTouchEvent = evt === 'touchstart' || evt === 'touchend';
-        const listenerOptions: boolean | AddEventListenerOptions =
-          isTouchEvent && !stopPropagation ? { capture, passive: true } : capture;
-        addEventListener(target, evt, handleInteraction, listenerOptions);
-      }
+    for (const evt of tapEvents) {
+      // Tap tracking never calls preventDefault(), so these listeners are always passive.
+      addEventListener(target, evt, handleTapTouch, { capture, passive: true });
     }
 
     return () => {
-      if (isWeb()) {
-        for (const evt of eventList) {
-          removeEventListener(target, evt, handleInteraction, capture);
-        }
+      for (const evt of eventList) {
+        removeEventListener(target, evt, handleInteraction, capture);
       }
+      for (const evt of tapEvents) {
+        removeEventListener(target, evt, handleTapTouch, capture);
+      }
+      tapStartRef.current = null;
     };
-  }, [elementRef, enabled, eventKey, capture, stopPropagation, handleInteraction]);
+  }, [elementRef, enabled, eventKey, capture, stopPropagation, handleInteraction, handleTapTouch]);
 
   // Optional Escape key listener on the element's ownerDocument
   useEffect(() => {
@@ -352,7 +440,6 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
           return;
         }
         handledLayerEvents.add(event);
-        event.stopImmediatePropagation?.();
       }
 
       setInteractionState((prev) =>
@@ -385,12 +472,17 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       return;
     }
 
-    const handleWindowBlur = (event: Event) => {
+    let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const evaluateBlur = (event: Event) => {
+      pendingTimer = null;
       const element = elementRef.current;
       if (!element || ignoreEventsRef.current?.(event)) {
         return;
       }
 
+      // Read activeElement after the blur has settled: some browsers only update it
+      // to the focused <iframe> after the window blur event has been dispatched.
       const activeEl = ownerDoc.activeElement;
       if (!activeEl || activeEl.tagName !== 'IFRAME') {
         return;
@@ -398,7 +490,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       if (
         containsElement(element, activeEl, event) ||
-        isElementIgnored(activeEl, ignoreRefsRef.current, ignoreSelector)
+        isElementIgnored(activeEl, ignoreRefsRef.current, ignoreSelectorRef.current)
       ) {
         return;
       }
@@ -409,30 +501,34 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
           return;
         }
         handledLayerEvents.add(event);
-        event.stopImmediatePropagation?.();
       }
 
       setInteractionState((prev) =>
         !prev.isInside && prev.isOutside ? prev : { isInside: false, isOutside: true }
       );
 
-      if (stopPropagation) {
-        event.stopPropagation();
-      }
-
       invokeOutside(event);
+    };
+
+    const handleWindowBlur = (event: Event) => {
+      if (pendingTimer !== null) {
+        clearTimeout(pendingTimer);
+      }
+      pendingTimer = setTimeout(() => evaluateBlur(event), 0);
     };
 
     addEventListener(ownerWin, 'blur', handleWindowBlur, capture);
     return () => {
       removeEventListener(ownerWin, 'blur', handleWindowBlur, capture);
+      if (pendingTimer !== null) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
     };
   }, [
     elementRef,
     enabled,
     detectIframe,
-    ignoreSelector,
-    stopPropagation,
     capture,
     invokeOutside,
     layerId
@@ -489,17 +585,4 @@ export function useDismissableLayer<T extends HTMLElement = HTMLElement>(
   );
 
   return { isTopLayer, depth };
-}
-
-/**
- * React Native specific version of the hook
- */
-export function useTouchOutsideNative(
-  callback: (event: any) => void,
-  options: Omit<TouchOutsideOptions, 'eventType'> & { eventType?: 'touchstart' | 'touchend' } = {}
-): TouchOutsideReturn<any> {
-  return useTouchOutside<any>(callback, {
-    ...options,
-    eventType: options.eventType || 'touchstart'
-  });
 }

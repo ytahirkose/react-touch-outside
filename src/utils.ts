@@ -195,3 +195,18 @@ export function removeEventListener(
     target.removeEventListener(eventType, handler, options);
   }
 }
+
+const warned = new Set<string>();
+/** @internal Development-only, de-duplicated console warning. */
+export function devWarn(key: string, message: string): void {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    ?.env;
+  const isDev = !env || env.NODE_ENV !== 'production';
+  if (!isDev || warned.has(key)) {
+    return;
+  }
+  warned.add(key);
+  if (typeof console !== 'undefined') {
+    console.warn(`[react-touch-outside] ${message}`);
+  }
+}

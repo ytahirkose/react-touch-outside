@@ -81,14 +81,16 @@ export function ProfileMenu() {
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `enabled` | `boolean` | `true` | Enable/disable event & keyboard listeners |
-| `eventType` | `TouchOutsideEventType \| TouchOutsideEventType[]` | `'click'` (web) / `'touchstart'` (RN) | `'pointerdown' \| 'mousedown' \| 'mouseup' \| 'click' \| 'touchstart' \| 'touchend'` |
+| `eventType` | `TouchOutsideEventType \| TouchOutsideEventType[]` | `'click'` (web) / `'touchstart'` (`*Native`) | `'pointerdown' \| 'mousedown' \| 'mouseup' \| 'click' \| 'touchstart' \| 'touchend'` |
 | `capture` | `boolean` | `false` | Listen during the DOM capture phase |
 | `stopPropagation` | `boolean` | `false` | Call `event.stopPropagation()` on outside hits |
 | `onOutside` | `(event: Event) => void` | — | Extra outside callback (alongside hook `callback`) |
 | `onInside` | `(event: Event) => void` | — | Callback fired when interaction lands inside |
 | `debounceMs` | `number` | `0` | Debounce outside callbacks in `ms` (auto-cancelled on unmount) |
 | `ignoreRefs` | `Array<RefObject<HTMLElement \| null>>` | — | External trigger/portal refs excluded from outside detection |
-| `ignoreSelector` | `string` | — | CSS selector (e.g. `'[data-outside-ignore]'`) excluded safely |
+| `ignoreSelector` | `string` | — | CSS selector (e.g. `'[data-outside-ignore]'`) excluded safely (web only) |
+| `ignoreEvents` | `(event: Event) => boolean` | — | Predicate to skip specific events |
+| `detectIframe` | `boolean` | `false` | Detect focus moving into external `<iframe>`s (checked one tick after window `blur`) |
 | `detectEscapeKey` | `boolean` | `false` | Trigger outside callback when pressing `Escape` |
 | `enableEscape` | `boolean` | — | Ergonomic alias for `detectEscapeKey` (overrides when provided) |
 | `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`) |
@@ -146,8 +148,10 @@ export function ModalWithDropdown() {
 
 ## Mobile Deduplication & Performance
 
-- **Mobile `touchstart` + `click` Deduplication:** When `'click'` is active on web, `useTouchOutside` listens passively to `'touchstart'` and ignores any synthetic `'click'` arriving within `500ms`, preventing double-firing on iOS/Android browsers.
-- **Zero Listener Churn:** Inline `callback`, `onOutside`, `onInside`, and `ignoreRefs` are stored in refs so `window` listeners are never torn down and re-attached across re-renders.
+- **Mobile taps in `'click'` mode:** When `'click'` is requested (without explicit `'touchstart'`/`'touchend'`), `useTouchOutside` also tracks touches passively: `touchstart` only records the start point and the interaction is evaluated on `touchend` if the finger moved less than `TAP_MOVE_THRESHOLD_PX` (10px) and the touch was not cancelled or multi-finger. A touch that starts a scroll outside therefore no longer dismisses. The synthetic `'click'` that follows a handled tap within `500ms` is ignored, so handlers fire once (also on iOS, where `click` is not fired on non-interactive elements).
+- **Explicit `'touchstart'`:** Passing `eventType: 'touchstart'` (or `['click', 'touchstart']`) keeps the immediate dismiss-on-touch-start behaviour.
+- **Layer stack & other listeners:** With `stack`, only the top layer handles an outside event (tracked per event), but the event is **not** stopped — other `window`/`document` listeners still receive it. Use `stopPropagation: true` if you want to stop it.
+- **Zero Listener Churn:** Inline `callback`, `onOutside`, `onInside`, `ignoreRefs`, `ignoreSelector`, and `ignoreEvents` are stored in refs so `window` listeners are never torn down and re-attached across re-renders.
 - **Debouncing:** Passing `debounceMs` debounces outside events and automatically calls `.cancel()` on unmount or when `enabled` changes.
 
 ---
@@ -162,24 +166,64 @@ For floating portals (tooltips, datepickers, snackbars) mounted under `document.
 
 ## React Native Usage
 
-Use `useTouchOutsideNative` or `TouchOutsideNative`:
+React Native has no `document`/`window` event API, so the DOM listeners used on the web can't
+see touches. Outside detection on native works through a root provider:
+
+1. Wrap your app (or screen) **once** in `<TouchOutsideProvider as={View}>`. It renders that
+   `View` and observes every touch via `onTouchStartCapture` / `onTouchEndCapture` (it never
+   becomes the responder, so children keep working normally).
+2. Use `TouchOutsideNative as={View}` or `useTouchOutsideNative` and spread the returned
+   `touchProps` on the monitored view. Touches that start inside it are marked as inside;
+   every other touch is reported as outside.
 
 ```tsx
 import { View, Text } from 'react-native';
-import { useTouchOutsideNative, TouchOutsideNative } from 'react-touch-outside';
+import {
+  TouchOutsideProvider,
+  TouchOutsideNative,
+  useTouchOutsideNative
+} from 'react-touch-outside';
+
+export function App() {
+  return (
+    <TouchOutsideProvider as={View} style={{ flex: 1 }}>
+      <MobilePopover onClose={() => {}} />
+    </TouchOutsideProvider>
+  );
+}
 
 export function MobilePopover({ onClose }: { onClose: () => void }) {
-  const { ref, isOutside } = useTouchOutsideNative(() => onClose(), {
-    eventType: 'touchstart'
+  const { ref, touchProps, isOutside } = useTouchOutsideNative(() => onClose(), {
+    eventType: 'touchend' // tap semantics; 'touchstart' (default) dismisses immediately
   });
 
   return (
-    <View ref={ref}>
+    <View ref={ref} {...touchProps}>
       <Text>Tap outside to close ({String(isOutside)})</Text>
     </View>
   );
 }
+
+// Component form — `as` is required on native:
+<TouchOutsideNative as={View} onOutside={onClose} stack>
+  <Text>Menu</Text>
+</TouchOutsideNative>;
 ```
+
+Notes:
+
+- `eventType: 'touchstart'` (default) fires as soon as a finger touches outside;
+  `'touchend'` (or `'click'`) fires on tap release only when the touch moved less than
+  `tapMoveThreshold` (10pt by default, configurable on the provider).
+- Supported on native: `enabled`, `eventType`, `onOutside`, `onInside`, `debounceMs`,
+  `ignoreEvents`, `stack` (nested `TouchOutsideNative` layers are ordered parent → child).
+  DOM-only options (`ignoreRefs`, `ignoreSelector`, `capture`, `stopPropagation`,
+  `detectEscapeKey`, `detectIframe`) have no effect on native.
+- Without a provider (or without `as` on `TouchOutsideNative`) nothing is detected and a
+  development warning is logged.
+- On the web (including react-native-web) `TouchOutsideNative` renders `as` (default `'div'`)
+  and `useTouchOutsideNative` behaves like `useTouchOutside` with `eventType: 'touchstart'`
+  unless you pass another `eventType`.
 
 ---
 
@@ -187,4 +231,5 @@ export function MobilePopover({ onClose }: { onClose: () => void }) {
 
 - **SSR Safe:** Guards `window`, `document`, and `navigator` cleanly (`renderToString` works without side effects).
 - **RSC Compatible:** Built bundles carry the `"use client";` directive.
-- **Bundle Size:** ~1.68 KB gzipped ESM (`3.85 KB` minified) / ~1.77 KB gzipped CJS (`4.07 KB` minified), 0 dependencies.
+- **Bundle Size:** ~5.0 KB gzipped ESM (~13.7 KB minified, whole package incl. React Native provider) — tree-shakeable (`sideEffects: false`), 0 dependencies.
+- **React:** `>=16.8` (hooks). The build uses `React.createElement` only (no `react/jsx-runtime`), and public types avoid `React.JSX`, so older `@types/react` work too.

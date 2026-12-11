@@ -13,10 +13,10 @@ Lightweight, zero-dependency React hook & component for detecting clicks and tou
 ## Features
 
 - **Nested layer stack** — `useDismissableLayer` + `createLayerStack()` peel off Modal → Dropdown → Tooltip one layer at a time
-- **Mobile dedupe** — Suppresses synthetic `click` after `touchstart` so handlers fire once
+- **Mobile taps** — In `click` mode touches are evaluated as taps (`touchstart` → `touchend`, < 10px movement), so scrolling never dismisses, and the ghost `click` is suppressed so handlers fire once
 - **Shadow DOM & Portals** — Uses `event.composedPath()`, `ignoreRefs`, and `ignoreSelector`
 - **Zero listener churn** — Inline callbacks never re-bind `window` listeners
-- **Hook + Component + React Native** — `useTouchOutside`, `useDismissableLayer`, `TouchOutside`, `*Native`
+- **Hook + Component + React Native** — `useTouchOutside`, `useDismissableLayer`, `TouchOutside`; on React Native wrap the app in `<TouchOutsideProvider as={View}>` and use `TouchOutsideNative as={View}` / `useTouchOutsideNative` ([guide](https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md#react-native-usage))
 
 ## Install
 
@@ -51,7 +51,9 @@ export function StackedModal({ onClose }: { onClose: () => void }) {
 | --- | --- | --- | --- |
 | `useTouchOutside(cb, opts?)` | Hook | — | Returns `{ ref, isInside, isOutside }` |
 | `useDismissableLayer(ref, cb, opts?)` | Hook | `stack: true, enableEscape: true` | Returns `{ isTopLayer, depth }` |
-| `TouchOutside` / `TouchOutsideNative` | Component | `as="div"` / `View` | Declarative wrapper (`onOutside`, `stack`, `ref`) |
+| `TouchOutside` / `TouchOutsideNative` | Component | `as="div"` / `as` required on RN | Declarative wrapper (`onOutside`, `stack`, `ref`) |
+| `TouchOutsideProvider` | Component | — | Required root for React Native (`as={View}`) |
+| `useTouchOutsideNative(cb, opts?)` | Hook | `eventType: 'touchstart'` | Returns `{ ref, touchProps, isInside, isOutside }` |
 | `createLayerStack` / `defaultLayerStack` | `() => LayerStack` | — | LIFO overlay stack manager |
 | `enabled` | `boolean` | `true` | Enable or pause outside detection |
 | `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays |
@@ -61,7 +63,9 @@ export function StackedModal({ onClose }: { onClose: () => void }) {
 | `detectIframe` | `boolean` | `false` | Detect focus/clicks into external `<iframe>` elements via window `blur` |
 | `detectEscapeKey` / `enableEscape` | `boolean` | `false` | Trigger outside callback on `Escape` |
 | `debounceMs` | `number` | `0` | Debounce delay (`ms`, cancelled on unmount) |
-| `capture` / `stopPropagation` | `boolean` | `false` | Capture phase & propagation control |
+| `capture` / `stopPropagation` | `boolean` | `false` | Capture phase & propagation control (stacked layers no longer stop propagation implicitly) |
+
+Requires React `>=16.8`.
 
 See the **[Full Guide](https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md)** for `LayerStack` recipes, `TouchOutside` props, React Native usage, Shadow DOM behavior, and debouncing.
 

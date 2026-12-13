@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-13
+
 ### Fixes
 - **`"use client"` directive restored in the build output.** tsup's tree-shaking pass dropped the esbuild banner, so published bundles lacked the directive needed by the Next.js App Router. It is now prepended after the build.
 - **React Native actually works now:** the hook used to attach listeners only on the web, so on React Native nothing was ever detected (and `isReactNative() ? ownerDoc : ownerWin` was dead code). Added `TouchOutsideProvider` — render it once at the app root with `as={View}`; it observes touches with `onTouchStartCapture` / `onTouchEndCapture`. `TouchOutsideNative` / `useTouchOutsideNative` register with it (the hook now also returns `touchProps` to spread on the monitored view). Supports `enabled`, `eventType` (`touchstart` = immediate, `touchend`/`click` = tap with 10pt movement threshold), `onOutside`, `onInside`, `debounceMs`, `ignoreEvents` and `stack` (nested layers ordered parent → child). Missing provider / missing `as` logs a development warning.

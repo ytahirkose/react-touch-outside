@@ -10,6 +10,20 @@ export type TouchOutsideEventType =
   | 'touchstart'
   | 'touchend';
 
+/**
+ * Reason explaining what triggered an outside/dismiss callback.
+ *
+ * - `'pointer'`: web pointer, mouse, touch, or click event outside the layer
+ * - `'escape'`: `Escape` key press (when `detectEscapeKey` / `enableEscape` is enabled)
+ * - `'focus'`: focus moved outside the layer via `focusin` (when `detectFocusOutside` is enabled)
+ * - `'iframe'`: focus moved into an external `<iframe>` via window `blur` (when `detectIframe` is enabled)
+ * - `'native'`: touch event detected via React Native `TouchOutsideProvider`
+ */
+export type TouchOutsideReason = 'pointer' | 'escape' | 'focus' | 'iframe' | 'native';
+
+/** Callback invoked when an outside interaction or dismiss trigger is detected. */
+export type TouchOutsideCallback = (event: Event, reason: TouchOutsideReason) => void;
+
 export interface TouchOutsideOptions {
   /** Whether the hook is enabled (default: true) */
   enabled?: boolean;
@@ -19,20 +33,31 @@ export interface TouchOutsideOptions {
   capture?: boolean;
   /** Whether to stop propagation when outside is detected */
   stopPropagation?: boolean;
-  /** Optional extra callback for outside touches */
-  onOutside?: (event: Event) => void;
-  /** Optional callback for inside touches */
+  /** Optional extra callback for outside interactions */
+  onOutside?: (event: Event, reason: TouchOutsideReason) => void;
+  /** Optional callback for inside interactions */
   onInside?: (event: Event) => void;
   /** Debounce delay in milliseconds */
   debounceMs?: number;
-  /** Element refs to treat as inside / ignore when clicked */
+  /** Element refs to treat as inside / ignore when interacted with */
   ignoreRefs?: Array<RefObject<HTMLElement | null>>;
-  /** CSS selector for elements that should be ignored on outside click */
+  /**
+   * Additional element refs treated as part of the same logical layer (for example,
+   * portaled submenus, popovers, toolbars, or multi-region panels).
+   */
+  branchRefs?: ReadonlyArray<RefObject<Element | null>>;
+  /**
+   * Alias for `branchRefs`. When both are provided, refs from both arrays are treated as inside.
+   */
+  additionalRefs?: ReadonlyArray<RefObject<Element | null>>;
+  /** CSS selector for elements that should be ignored on outside interactions */
   ignoreSelector?: string;
   /** Optional predicate to ignore specific events from triggering outside callbacks */
   ignoreEvents?: (event: Event) => boolean;
   /** Detect clicks/focus moving into external <iframe> elements via window blur (default: false) */
   detectIframe?: boolean;
+  /** Detect keyboard or programmatic focus moving outside the layer and its branches via `focusin` (default: false) */
+  detectFocusOutside?: boolean;
   /** Trigger the outside callback when the Escape key is pressed (default: false) */
   detectEscapeKey?: boolean;
   /** Ergonomic alias for `detectEscapeKey` (overrides `detectEscapeKey` when provided) */
@@ -61,7 +86,7 @@ export interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
 
 export interface TouchOutsideHook {
   <T extends HTMLElement = HTMLDivElement>(
-    callback: (event: Event) => void,
+    callback: (event: Event, reason: TouchOutsideReason) => void,
     options?: TouchOutsideOptions
   ): TouchOutsideReturn<T>;
 }

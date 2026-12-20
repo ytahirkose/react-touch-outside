@@ -11,18 +11,22 @@ import type {
   TouchOutsideOptions,
   TouchOutsideReturn,
   TouchOutsideEventType,
+  TouchOutsideReason,
   UseTouchOutsideOptions,
   DismissableLayerReturn
 } from './types';
-import { defaultLayerStack, type LayerId, type LayerStack } from './layerStack';
+import { resolveLayerStack, type LayerId, type LayerStack } from './layerStack';
 import {
   devWarn,
   isReactNative,
   isWeb,
   debounce,
+  isDomNode,
+  isDomElement,
   containsElement,
+  isBranchTarget,
   isElementIgnored,
-  isTargetIgnored,
+  getDeepActiveElement,
   getDefaultEventType,
   addEventListener,
   removeEventListener
@@ -46,16 +50,6 @@ interface StackTouchRecord {
 const commitBatches = new WeakMap<LayerStack, CommitPushEntry[]>();
 const handledLayerEvents = new WeakSet<Event>();
 const stackLastTouchDismissTime = new WeakMap<LayerStack, StackTouchRecord>();
-
-function resolveLayerStack(stack?: boolean | LayerStack): LayerStack | null {
-  if (stack === true) {
-    return defaultLayerStack;
-  }
-  if (stack && typeof stack === 'object') {
-    return stack;
-  }
-  return null;
-}
 
 function removeBatchEntry(stack: LayerStack, id: LayerId): void {
   const batch = commitBatches.get(stack);
@@ -92,7 +86,7 @@ function pushLayerOrdered(stack: LayerStack, id: LayerId, element: HTMLElement |
           entry.element !== null &&
           entry.element !== element &&
           stack.getDepth(entry.id) > 0 &&
-          element.contains(entry.element)
+          containsElement(element, entry.element)
       )
       .sort((a, b) => stack.getDepth(a.id) - stack.getDepth(b.id));
 
@@ -109,7 +103,7 @@ interface InternalLayeredOptions<T extends HTMLElement = HTMLDivElement> extends
 }
 
 function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
-  callback: (event: Event) => void,
+  callback: (event: Event, reason: TouchOutsideReason) => void,
   options: InternalLayeredOptions<T> = {}
 ): TouchOutsideReturn<T> & DismissableLayerReturn {
   const {
@@ -121,9 +115,12 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     onInside,
     debounceMs = 0,
     ignoreRefs,
+    branchRefs,
+    additionalRefs,
     ignoreSelector,
     ignoreEvents,
     detectIframe = false,
+    detectFocusOutside = false,
     detectEscapeKey = false,
     enableEscape,
     stack,
@@ -145,29 +142,57 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     isOutside: false
   });
 
-  // Keep callback and handler refs stable to avoid listener churn on inline functions
+  // Keep callback and option refs synced post-commit to avoid listener churn and
+  // prevent aborted concurrent renders in React 19 from leaking uncommitted closures.
   const callbackRef = useRef(callback);
   const onOutsideRef = useRef(onOutside);
   const onInsideRef = useRef(onInside);
   const ignoreRefsRef = useRef(ignoreRefs);
+  const branchRefsRef = useRef(branchRefs);
+  const additionalRefsRef = useRef(additionalRefs);
   const ignoreEventsRef = useRef(ignoreEvents);
   const ignoreSelectorRef = useRef(ignoreSelector);
   const activeStackRef = useRef(activeStack);
+  const enabledRef = useRef(enabled);
   const lastTouchTimeRef = useRef(0);
-  const tapStartRef = useRef<{ x: number; y: number; valid: boolean } | null>(null);
+  const lastTouchWasOutsideRef = useRef<boolean | null>(null);
+  const pressStartedInsideRef = useRef(false);
+  const pressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tracksClickRef = useRef(false);
+  const tapStartRef = useRef<{ x: number; y: number; valid: boolean; inside: boolean } | null>(null);
 
-  callbackRef.current = callback;
-  onOutsideRef.current = onOutside;
-  onInsideRef.current = onInside;
-  ignoreRefsRef.current = ignoreRefs;
-  ignoreEventsRef.current = ignoreEvents;
-  ignoreSelectorRef.current = ignoreSelector;
-  activeStackRef.current = activeStack;
+  useIsomorphicLayoutEffect(() => {
+    callbackRef.current = callback;
+    onOutsideRef.current = onOutside;
+    onInsideRef.current = onInside;
+    ignoreRefsRef.current = ignoreRefs;
+    branchRefsRef.current = branchRefs;
+    additionalRefsRef.current = additionalRefs;
+    ignoreEventsRef.current = ignoreEvents;
+    ignoreSelectorRef.current = ignoreSelector;
+    activeStackRef.current = activeStack;
+    enabledRef.current = enabled;
+  });
+
+  const isEventTargetWithin = useCallback(
+    (element: Element, target: EventTarget | null, event?: Event): boolean =>
+      containsElement(element, target, event) ||
+      isBranchTarget(target, branchRefsRef.current, additionalRefsRef.current, event) ||
+      isElementIgnored(target, ignoreRefsRef.current, ignoreSelectorRef.current, event),
+    []
+  );
+
+  const clearPressResetTimer = useCallback(() => {
+    if (pressResetTimerRef.current !== null) {
+      clearTimeout(pressResetTimerRef.current);
+      pressResetTimerRef.current = null;
+    }
+  }, []);
 
   const invokeOutside = useMemo(() => {
-    const run = (event: Event) => {
-      callbackRef.current(event);
-      onOutsideRef.current?.(event);
+    const run = (event: Event, reason: TouchOutsideReason) => {
+      callbackRef.current(event, reason);
+      onOutsideRef.current?.(event, reason);
     };
 
     if (debounceMs > 0) {
@@ -211,7 +236,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     (event: Event) => {
       const element = elementRef.current;
 
-      if (!element || !enabled) {
+      if (!element || !enabledRef.current) {
         return;
       }
 
@@ -220,17 +245,22 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       }
 
       const currentStack = activeStackRef.current;
-
       const isTouchEvent = event.type === 'touchstart' || event.type === 'touchend';
+      const isInside = isEventTargetWithin(element, event.target, event);
+      const isOutside = !isInside;
+
       if (isTouchEvent) {
         lastTouchTimeRef.current = Date.now();
+        lastTouchWasOutsideRef.current = isOutside;
       } else if (event.type === 'click') {
         if (
           lastTouchTimeRef.current > 0 &&
-          Date.now() - lastTouchTimeRef.current < TOUCH_CLICK_DEDUPE_WINDOW_MS
+          Date.now() - lastTouchTimeRef.current < TOUCH_CLICK_DEDUPE_WINDOW_MS &&
+          lastTouchWasOutsideRef.current === isOutside
         ) {
           // Ignore synthetic (ghost) click immediately following a handled touch on mobile browsers
           lastTouchTimeRef.current = 0;
+          lastTouchWasOutsideRef.current = null;
           return;
         }
         if (currentStack) {
@@ -251,9 +281,23 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         }
       }
 
-      const isIgnored = isTargetIgnored(event, ignoreRefsRef.current, ignoreSelectorRef.current);
-      const isInside = isIgnored || containsElement(element, event.target, event);
-      const isOutside = !isInside;
+      // Suppress false dismissals caused by starting a pointer/mouse press inside the layer
+      // (or a branch / ignored element) and dragging outside before releasing.
+      if (event.type === 'click') {
+        if (pressStartedInsideRef.current) {
+          pressStartedInsideRef.current = false;
+          clearPressResetTimer();
+          if (isOutside) {
+            return;
+          }
+        }
+      } else if (event.type === 'mouseup' && isOutside && pressStartedInsideRef.current) {
+        if (!tracksClickRef.current) {
+          pressStartedInsideRef.current = false;
+          clearPressResetTimer();
+        }
+        return;
+      }
 
       if (isOutside) {
         if (currentStack) {
@@ -279,7 +323,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         if (stopPropagation) {
           event.stopPropagation();
         }
-        invokeOutside(event);
+        invokeOutside(event, 'pointer');
       } else {
         setInteractionState((prev) =>
           prev.isInside && !prev.isOutside ? prev : { isInside: true, isOutside: false }
@@ -287,7 +331,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         onInsideRef.current?.(event);
       }
     },
-    [elementRef, enabled, stopPropagation, invokeOutside, layerId]
+    [elementRef, isEventTargetWithin, clearPressResetTimer, stopPropagation, invokeOutside, layerId]
   );
 
   // Implicit mobile tap detection used when `click` is requested without explicit touch events.
@@ -304,10 +348,12 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
           tapStartRef.current.valid = false;
           return;
         }
+        const element = elementRef.current;
         tapStartRef.current = {
           x: point?.clientX ?? 0,
           y: point?.clientY ?? 0,
-          valid: !multiTouch
+          valid: !multiTouch,
+          inside: Boolean(element && isEventTargetWithin(element, event.target, event))
         };
         return;
       }
@@ -351,9 +397,14 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
           return;
         }
       }
+      const element = elementRef.current;
+      if (start.inside && element && !isEventTargetWithin(element, event.target, event)) {
+        // Touch started inside the layer and lifted outside — avoid false dismissal.
+        return;
+      }
       handleInteraction(event);
     },
-    [handleInteraction]
+    [elementRef, isEventTargetWithin, handleInteraction]
   );
 
   const eventKey = Array.isArray(eventType) ? eventType.join(',') : eventType;
@@ -385,10 +436,48 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       Array.isArray(eventType) ? eventType : [eventType]
     ) as TouchOutsideEventType[];
     const eventList = new Set<string>(requestedTypes);
+    const tracksClick = eventList.has('click');
+    const needsPressGuard = tracksClick || eventList.has('mouseup');
+    tracksClickRef.current = tracksClick;
+
     const tapEvents =
-      eventList.has('click') && !eventList.has('touchstart') && !eventList.has('touchend')
+      tracksClick && !eventList.has('touchstart') && !eventList.has('touchend')
         ? ['touchstart', 'touchmove', 'touchend', 'touchcancel']
         : [];
+
+    const handlePressStart = (event: Event) => {
+      clearPressResetTimer();
+      const element = elementRef.current;
+      pressStartedInsideRef.current = Boolean(
+        element && isEventTargetWithin(element, event.target, event)
+      );
+    };
+
+    const handlePressEnd = () => {
+      if (!pressStartedInsideRef.current) {
+        return;
+      }
+      clearPressResetTimer();
+      // Reset next tick so a synchronous click in the same gesture still sees the flag,
+      // while a stopped inside click or drag without a click cannot leave it stale.
+      pressResetTimerRef.current = setTimeout(() => {
+        pressResetTimerRef.current = null;
+        pressStartedInsideRef.current = false;
+      }, 0);
+    };
+
+    const handlePressCancel = () => {
+      clearPressResetTimer();
+      pressStartedInsideRef.current = false;
+    };
+
+    if (needsPressGuard) {
+      addEventListener(target, 'pointerdown', handlePressStart, { capture: true, passive: true });
+      addEventListener(target, 'mousedown', handlePressStart, { capture: true, passive: true });
+      addEventListener(target, 'pointerup', handlePressEnd, { capture: true, passive: true });
+      addEventListener(target, 'mouseup', handlePressEnd, { capture: true, passive: true });
+      addEventListener(target, 'pointercancel', handlePressCancel, { capture: true, passive: true });
+    }
 
     for (const evt of eventList) {
       const isTouchEvent = evt === 'touchstart' || evt === 'touchend';
@@ -402,15 +491,35 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     }
 
     return () => {
+      if (needsPressGuard) {
+        removeEventListener(target, 'pointerdown', handlePressStart, true);
+        removeEventListener(target, 'mousedown', handlePressStart, true);
+        removeEventListener(target, 'pointerup', handlePressEnd, true);
+        removeEventListener(target, 'mouseup', handlePressEnd, true);
+        removeEventListener(target, 'pointercancel', handlePressCancel, true);
+      }
       for (const evt of eventList) {
         removeEventListener(target, evt, handleInteraction, capture);
       }
       for (const evt of tapEvents) {
         removeEventListener(target, evt, handleTapTouch, capture);
       }
+      clearPressResetTimer();
+      pressStartedInsideRef.current = false;
+      tracksClickRef.current = false;
       tapStartRef.current = null;
     };
-  }, [elementRef, enabled, eventKey, capture, stopPropagation, handleInteraction, handleTapTouch]);
+  }, [
+    elementRef,
+    enabled,
+    eventKey,
+    capture,
+    stopPropagation,
+    handleInteraction,
+    handleTapTouch,
+    isEventTargetWithin,
+    clearPressResetTimer
+  ]);
 
   // Optional Escape key listener on the element's ownerDocument
   useEffect(() => {
@@ -426,11 +535,15 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
     const handleKeyDown = (event: Event) => {
       const keyboardEvent = event as KeyboardEvent;
-      if (keyboardEvent.key !== 'Escape') {
+      if (
+        keyboardEvent.key !== 'Escape' ||
+        keyboardEvent.isComposing ||
+        keyboardEvent.keyCode === 229
+      ) {
         return;
       }
 
-      if (!elementRef.current || ignoreEventsRef.current?.(event)) {
+      if (!elementRef.current || !enabledRef.current || ignoreEventsRef.current?.(event)) {
         return;
       }
 
@@ -450,7 +563,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         event.stopPropagation();
       }
 
-      invokeOutside(event);
+      invokeOutside(event, 'escape');
     };
 
     addEventListener(ownerDoc, 'keydown', handleKeyDown, capture);
@@ -458,6 +571,70 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       removeEventListener(ownerDoc, 'keydown', handleKeyDown, capture);
     };
   }, [elementRef, enabled, escapeEnabled, stopPropagation, capture, invokeOutside, layerId]);
+
+  // Optional focus-outside detection via ownerDoc focusin
+  useEffect(() => {
+    if (!enabled || !detectFocusOutside || !isWeb()) {
+      return;
+    }
+
+    const ownerDoc =
+      elementRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+    if (!ownerDoc) {
+      return;
+    }
+
+    const handleFocusIn = (event: Event) => {
+      const element = elementRef.current;
+      if (!element || !enabledRef.current) {
+        return;
+      }
+
+      if (!event.target || !isDomElement(event.target)) {
+        return;
+      }
+
+      if (ignoreEventsRef.current?.(event)) {
+        return;
+      }
+
+      if (isEventTargetWithin(element, event.target, event)) {
+        return;
+      }
+
+      const currentStack = activeStackRef.current;
+      if (currentStack) {
+        if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
+          return;
+        }
+        handledLayerEvents.add(event);
+      }
+
+      setInteractionState((prev) =>
+        !prev.isInside && prev.isOutside ? prev : { isInside: false, isOutside: true }
+      );
+
+      if (stopPropagation) {
+        event.stopPropagation();
+      }
+
+      invokeOutside(event, 'focus');
+    };
+
+    addEventListener(ownerDoc, 'focusin', handleFocusIn, capture);
+    return () => {
+      removeEventListener(ownerDoc, 'focusin', handleFocusIn, capture);
+    };
+  }, [
+    elementRef,
+    enabled,
+    detectFocusOutside,
+    capture,
+    stopPropagation,
+    invokeOutside,
+    isEventTargetWithin,
+    layerId
+  ]);
 
   // Optional iframe click/focus detection via ownerWin blur
   useEffect(() => {
@@ -477,21 +654,23 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     const evaluateBlur = (event: Event) => {
       pendingTimer = null;
       const element = elementRef.current;
-      if (!element || ignoreEventsRef.current?.(event)) {
+      if (
+        !element ||
+        !enabledRef.current ||
+        ownerDoc.visibilityState === 'hidden' ||
+        ignoreEventsRef.current?.(event)
+      ) {
         return;
       }
 
       // Read activeElement after the blur has settled: some browsers only update it
       // to the focused <iframe> after the window blur event has been dispatched.
-      const activeEl = ownerDoc.activeElement;
-      if (!activeEl || activeEl.tagName !== 'IFRAME') {
+      const activeEl = getDeepActiveElement(ownerDoc);
+      if (!activeEl || activeEl.tagName.toUpperCase() !== 'IFRAME') {
         return;
       }
 
-      if (
-        containsElement(element, activeEl, event) ||
-        isElementIgnored(activeEl, ignoreRefsRef.current, ignoreSelectorRef.current)
-      ) {
+      if (isEventTargetWithin(element, activeEl, event)) {
         return;
       }
 
@@ -507,10 +686,15 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         !prev.isInside && prev.isOutside ? prev : { isInside: false, isOutside: true }
       );
 
-      invokeOutside(event);
+      invokeOutside(event, 'iframe');
     };
 
     const handleWindowBlur = (event: Event) => {
+      // With `capture: true`, descendant element/document blur events also reach window; ignore them.
+      // Checking `!isDomNode` (rather than strict `=== ownerWin`) also avoids Vitest/Proxy mismatches.
+      if (isDomNode(event.target)) {
+        return;
+      }
       if (pendingTimer !== null) {
         clearTimeout(pendingTimer);
       }
@@ -525,14 +709,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         pendingTimer = null;
       }
     };
-  }, [
-    elementRef,
-    enabled,
-    detectIframe,
-    capture,
-    invokeOutside,
-    layerId
-  ]);
+  }, [elementRef, enabled, detectIframe, capture, invokeOutside, isEventTargetWithin, layerId]);
 
   const depth = enabled && activeStack ? activeStack.getDepth(layerId) : 0;
   const isTopLayer = enabled && activeStack ? activeStack.isTop(layerId) : false;
@@ -551,7 +728,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
  * Works seamlessly with React (web), Shadow DOM, nested layer stacks, and React Native.
  */
 export function useTouchOutside<T extends HTMLElement = HTMLDivElement>(
-  callback: (event: Event) => void,
+  callback: (event: Event, reason: TouchOutsideReason) => void,
   options: TouchOutsideOptions = {}
 ): TouchOutsideReturn<T> {
   const { ref, isInside, isOutside } = useTouchOutsideCore<T>(callback, options);
@@ -564,7 +741,7 @@ export function useTouchOutside<T extends HTMLElement = HTMLDivElement>(
  */
 export function useDismissableLayer<T extends HTMLElement = HTMLElement>(
   ref: RefObject<T | null>,
-  onDismiss: () => void,
+  onDismiss: (event: Event, reason: TouchOutsideReason) => void,
   options: UseTouchOutsideOptions = {}
 ): DismissableLayerReturn {
   const {
@@ -574,7 +751,7 @@ export function useDismissableLayer<T extends HTMLElement = HTMLElement>(
   } = options;
 
   const { isTopLayer, depth } = useTouchOutsideCore<T>(
-    () => onDismiss(),
+    (event, reason) => onDismiss(event, reason),
     {
       ...restOptions,
       stack,

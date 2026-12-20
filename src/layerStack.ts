@@ -72,3 +72,14 @@ export function createLayerStack(): LayerStack {
  * `TouchOutside`, or `useDismissableLayer`.
  */
 export const defaultLayerStack: LayerStack = createLayerStack();
+
+/** @internal Resolves the `stack` option to a concrete `LayerStack` or `null`. */
+export function resolveLayerStack(stack?: boolean | LayerStack): LayerStack | null {
+  if (stack === true) {
+    return defaultLayerStack;
+  }
+  if (stack && typeof stack === 'object') {
+    return stack;
+  }
+  return null;
+}

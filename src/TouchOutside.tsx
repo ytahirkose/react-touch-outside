@@ -3,11 +3,20 @@ import { useTouchOutside } from './useTouchOutside';
 import { NativeLayerAncestorsContext, useNativeLayer } from './native';
 import { devWarn, isReactNative } from './utils';
 
-function mergeRefs<T>(own: { current: T | null }, user?: Ref<T>): (node: T | null) => void {
+function mergeRefs<T>(
+  own: { current: T | null },
+  user?: Ref<T>
+): (node: T | null) => void | (() => void) {
   return (node) => {
     own.current = node;
     if (typeof user === 'function') {
-      user(node);
+      const cleanup = user(node);
+      if (typeof cleanup === 'function') {
+        return () => {
+          own.current = null;
+          cleanup();
+        };
+      }
     } else if (user && typeof user === 'object') {
       (user as { current: T | null }).current = node;
     }
@@ -33,7 +42,7 @@ export const TouchOutside = forwardRef<TouchOutsideRef, TouchOutsideProps>(
     ref
   ) => {
     const { ref: elementRef, isInside, isOutside } = useTouchOutside<HTMLElement>(
-      (event) => onOutside?.(event),
+      (event, reason) => onOutside?.(event, reason),
       {
         ...options,
         onInside
@@ -88,14 +97,14 @@ export const TouchOutsideNative = forwardRef<TouchOutsideRef, TouchOutsideNative
     const enabled = (options.enabled ?? true) && !missingNativeHost;
     const eventType = options.eventType ?? 'touchstart';
 
-    const web = useTouchOutside<any>((event) => onOutside?.(event), {
+    const web = useTouchOutside<any>((event, reason) => onOutside?.(event, reason), {
       ...options,
       eventType,
       onInside,
       enabled: enabled && !native
     });
 
-    const nativeLayer = useNativeLayer((event) => onOutside?.(event), {
+    const nativeLayer = useNativeLayer((event, reason) => onOutside?.(event, reason), {
       enabled: enabled && native,
       eventType,
       stack: options.stack,

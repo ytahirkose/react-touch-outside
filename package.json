@@ -1,6 +1,6 @@
 {
   "name": "react-touch-outside",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "A modern, performant React hook and component for detecting clicks/touches outside of elements. Works on the web and on React Native (via TouchOutsideProvider). Zero dependencies, TypeScript ready, tree-shakeable.",
   "keywords": [
     "react",
@@ -28,7 +28,13 @@
     "cjs",
     "accessibility",
     "a11y",
-    "shadow-dom"
+    "shadow-dom",
+    "focus-outside",
+    "dismissable-layer",
+    "layer-stack",
+    "escape",
+    "portal",
+    "llms"
   ],
   "author": "Yaşar Tahir Köse",
   "license": "MIT",
@@ -47,13 +53,18 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./llms.txt": "./llms.txt",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "llms.txt",
+    "AGENTS.md",
+    "SECURITY.md",
+    "skills/react-touch-outside/SKILL.md"
   ],
   "scripts": {
     "build": "tsup",

@@ -1,0 +1,119 @@
+---
+name: react-touch-outside
+description: Use react-touch-outside (v1.6.0) to implement outside click/touch/focus/Escape/iframe dismissal, portaled branch regions, nested LIFO LayerStack overlays, Shadow DOM support, and React Native outside-touch detection with zero runtime dependencies.
+---
+
+# react-touch-outside Skill
+
+## When to Choose Which Export
+
+| Need | Use |
+| --- | --- |
+| Single dropdown, popover, or menu | `useTouchOutside<T>(cb, options)` |
+| Stacked modals / dropdowns / tooltips (auto `stack: true`, `enableEscape: true`) | `useDismissableLayer(ref, onDismiss, options)` |
+| Declarative wrapper element | `<TouchOutside onOutside={...} ...>` |
+| React Native root | `<TouchOutsideProvider as={View} style={{ flex: 1 }}>` |
+| React Native layer (hook / component) | `useTouchOutsideNative` (spread `touchProps`) / `<TouchOutsideNative as={View}>` |
+| Isolated overlay stack | `createLayerStack()` passed as `stack` |
+
+## Recipes
+
+### 1. Dropdown with Trigger Ref + Portaled Submenu (Branch) + Dismiss Reason
+```tsx
+import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  BRANCH_ATTRIBUTE,
+  useTouchOutside,
+  type TouchOutsideReason
+} from 'react-touch-outside';
+
+export function Dropdown() {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const submenuRef = useRef<HTMLDivElement | null>(null);
+
+  const close = (_event: Event, reason: TouchOutsideReason) => {
+    if (reason === 'focus' || reason === 'escape' || reason === 'pointer' || reason === 'iframe') {
+      setOpen(false);
+    }
+  };
+
+  const { ref } = useTouchOutside<HTMLDivElement>(close, {
+    enabled: open,
+    detectEscapeKey: true,
+    detectFocusOutside: true,
+    detectIframe: true,
+    ignoreRefs: [triggerRef],
+    branchRefs: [submenuRef], // alias: additionalRefs
+    ignoreSelector: '[data-outside-ignore]'
+  });
+
+  return (
+    <>
+      <button ref={triggerRef} onClick={() => setOpen((v) => !v)}>Menu</button>
+      {open && (
+        <div ref={ref} role="menu">
+          Main menu
+          {createPortal(
+            <div ref={submenuRef} role="menu">Portaled submenu</div>,
+            document.body
+          )}
+          {createPortal(
+            <div {...{ [BRANCH_ATTRIBUTE]: '' }}>Attribute-marked branch</div>,
+            document.body
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+```
+
+### 2. Nested Dismissable Layers (Peel Top Layer Only)
+```tsx
+import { useRef } from 'react';
+import { useDismissableLayer, createLayerStack } from 'react-touch-outside';
+
+const dialogStack = createLayerStack(); // optional; omit to use defaultLayerStack
+
+function Layer({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const { isTopLayer, depth } = useDismissableLayer(ref, () => onClose(), {
+    stack: dialogStack,
+    detectFocusOutside: true
+  });
+  return <div ref={ref} data-depth={depth} data-top={isTopLayer}>Overlay</div>;
+}
+```
+
+### 3. React Native
+```tsx
+import { View, Text } from 'react-native';
+import { TouchOutsideProvider, useTouchOutsideNative } from 'react-touch-outside';
+
+export function App() {
+  return (
+    <TouchOutsideProvider as={View} style={{ flex: 1 }}>
+      <Popover onClose={() => {}} />
+    </TouchOutsideProvider>
+  );
+}
+
+function Popover({ onClose }: { onClose: () => void }) {
+  const { ref, touchProps } = useTouchOutsideNative((_event, reason) => {
+    // reason === 'native' on React Native, or web reasons on react-native-web
+    onClose();
+  }, { eventType: 'touchend' });
+  return <View ref={ref} {...touchProps}><Text>Tap outside</Text></View>;
+}
+```
+
+## Pitfalls & Best Practices
+
+- **Do not omit `touchProps` on React Native.** `ref` alone cannot intercept RN touches; always wrap the app root in `<TouchOutsideProvider as={View}>` and spread `{...touchProps}` (or use `<TouchOutsideNative as={View}>`).
+- **Use `data-touch-outside-branch="false"` to opt a subtree out** of an enclosing branch marker.
+- **Avoid redundant `stopPropagation: true` for stacked layers.** `LayerStack` already tracks handled events per stack without starving unrelated `window`/`document` listeners.
+- **No memoization needed for inline callbacks or ref arrays.** `callback`, `onOutside`, `onInside`, `ignoreRefs`, `branchRefs`, `additionalRefs`, `ignoreSelector`, and `ignoreEvents` are synced via post-commit refs with zero listener churn.
+- **Next.js App Router / RSC:** Bundles ship `"use client";` at byte 0; import directly inside client components.
+- **Dismiss reason checking:** `'pointer' | 'escape' | 'focus' | 'iframe' | 'native'` is passed as the 2nd argument to `callback`, `onOutside`, and `onDismiss` (0- and 1-arg handlers remain fully compatible).

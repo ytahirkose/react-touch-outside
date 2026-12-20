@@ -6,6 +6,8 @@ export { createLayerStack, defaultLayerStack } from './layerStack';
 export type { LayerStack, LayerId } from './layerStack';
 export type {
   TouchOutsideEventType,
+  TouchOutsideReason,
+  TouchOutsideCallback,
   TouchOutsideOptions,
   UseTouchOutsideOptions,
   DismissableLayerReturn,
@@ -18,6 +20,7 @@ export type {
   TouchOutsideNativeProps
 } from './types';
 export {
+  BRANCH_ATTRIBUTE,
   isReactNative,
   isWeb,
   isDomNode,

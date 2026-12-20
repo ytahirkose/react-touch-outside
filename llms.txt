@@ -1,0 +1,112 @@
+# react-touch-outside
+
+> Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking, cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
+
+Version: 1.6.0
+License: MIT
+Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`)
+Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/index.d.ts` / `./dist/index.d.cts`)
+
+## Core Exports
+
+- `useTouchOutside<T extends HTMLElement = HTMLDivElement>(callback, options?) => { ref, isInside, isOutside }`
+  - `callback: (event: Event, reason: TouchOutsideReason) => void`
+- `useDismissableLayer<T extends HTMLElement = HTMLElement>(ref, onDismiss, options?) => { isTopLayer, depth }`
+  - Defaults: `stack: true`, `enableEscape: true`
+  - `onDismiss: (event: Event, reason: TouchOutsideReason) => void`
+- `TouchOutside` — declarative wrapper (`as="div"`, `onOutside`, `onInside`, `wrapperProps`, forwards `TouchOutsideRef`)
+- `TouchOutsideProvider` — required React Native root (`<TouchOutsideProvider as={View} style={{ flex: 1 }}>`)
+- `useTouchOutsideNative(callback, options?) => { ref, touchProps, isInside, isOutside }`
+- `TouchOutsideNative` — React Native wrapper (`as={View}` required on RN; defaults to `'div'` on web)
+- `createLayerStack() => LayerStack` / `defaultLayerStack` — isolated or shared LIFO layer stacks
+- `BRANCH_ATTRIBUTE` — `'data-touch-outside-branch'` (set value to `"false"` to opt a subtree out)
+- `TAP_MOVE_THRESHOLD_PX` — `10`
+- Types: `TouchOutsideReason`, `TouchOutsideCallback`, `TouchOutsideEventType`, `TouchOutsideOptions`, `UseTouchOutsideOptions`, `DismissableLayerReturn`, `TouchOutsideReturn`, `TouchOutsideHook`, `TouchOutsideNativeOptions`, `TouchOutsideNativeReturn`, `TouchOutsideProps`, `TouchOutsideRef`, `TouchOutsideNativeProps`, `LayerStack`, `LayerId`
+- Utilities: `isReactNative`, `isWeb`, `isDomNode`, `isDomElement`, `debounce`, `containsElement`, `isElementIgnored`, `isTargetIgnored`, `getDefaultEventType`
+
+## Dismiss Reasons (`TouchOutsideReason`)
+
+- `'pointer'` — web `pointerdown` | `mousedown` | `mouseup` | `click` | `touchstart` | `touchend` (including mobile tap `touchend`)
+- `'escape'` — `Escape` key press (ignores IME composition: `isComposing` or `keyCode === 229`)
+- `'focus'` — `focusin` moving outside element & branches (`detectFocusOutside: true`)
+- `'iframe'` — focus entering an external `<iframe>` via window `blur` (`detectIframe: true`)
+- `'native'` — React Native touch detected via `TouchOutsideProvider`
+
+## Options (`TouchOutsideOptions`)
+
+- `enabled?: boolean` (default `true`)
+- `eventType?: TouchOutsideEventType | TouchOutsideEventType[]` (default `'click'` web, `'touchstart'` native)
+- `capture?: boolean` (default `false`)
+- `stopPropagation?: boolean` (default `false`)
+- `onOutside?: (event: Event, reason: TouchOutsideReason) => void`
+- `onInside?: (event: Event) => void`
+- `debounceMs?: number` (default `0`, auto-cancelled on unmount / disable)
+- `ignoreRefs?: Array<RefObject<HTMLElement | null>>`
+- `branchRefs?: ReadonlyArray<RefObject<Element | null>>` — additional refs treated as part of the same logical layer
+- `additionalRefs?: ReadonlyArray<RefObject<Element | null>>` — alias for `branchRefs` (merged if both supplied)
+- `ignoreSelector?: string` — safely catches invalid selectors; supports Text nodes & Shadow DOM
+- `ignoreEvents?: (event: Event) => boolean`
+- `detectFocusOutside?: boolean` (default `false`)
+- `detectIframe?: boolean` (default `false`)
+- `detectEscapeKey?: boolean` (default `false`)
+- `enableEscape?: boolean` (overrides `detectEscapeKey` when defined)
+- `stack?: boolean | LayerStack` (default `false`; `true` uses `defaultLayerStack`)
+
+## Recipes
+
+### Accessible Dialog with Focus-Outside, Escape, Branch Portal & Reason
+```tsx
+import { useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useTouchOutside, BRANCH_ATTRIBUTE, type TouchOutsideReason } from 'react-touch-outside';
+
+export function Dialog({ onClose }: { onClose: (reason: TouchOutsideReason) => void }) {
+  const submenuRef = useRef<HTMLDivElement | null>(null);
+  const { ref } = useTouchOutside<HTMLDivElement>((_event, reason) => onClose(reason), {
+    detectEscapeKey: true,
+    detectFocusOutside: true,
+    detectIframe: true,
+    branchRefs: [submenuRef]
+  });
+
+  return (
+    <>
+      <div ref={ref} role="dialog">Dialog content</div>
+      {createPortal(<div ref={submenuRef}>Portaled submenu (same layer)</div>, document.body)}
+      {createPortal(<div {...{ [BRANCH_ATTRIBUTE]: '' }}>Attribute branch</div>, document.body)}
+    </>
+  );
+}
+```
+
+### Nested Overlays (Modal -> Dropdown -> Tooltip)
+```tsx
+import { useRef } from 'react';
+import { useDismissableLayer } from 'react-touch-outside';
+
+const layerRef = useRef<HTMLDivElement | null>(null);
+const { isTopLayer, depth } = useDismissableLayer(layerRef, (_event, reason) => {
+  close(reason);
+});
+```
+
+### React Native
+```tsx
+import { View } from 'react-native';
+import { TouchOutsideProvider, useTouchOutsideNative } from 'react-touch-outside';
+
+// Once at root:
+// <TouchOutsideProvider as={View} style={{ flex: 1 }}><App /></TouchOutsideProvider>
+const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reason), {
+  eventType: 'touchend'
+});
+// <View ref={ref} {...touchProps}>...</View>
+```
+
+## Notes & Invariants
+
+- `"use client";` is prepended at byte 0 of `dist/index.js` and `dist/index.cjs`.
+- SSR-safe: guards `window`, `document`, and `navigator`.
+- Drag-out safe: pressing inside (or inside a branch / ignored element) and releasing outside never dismisses `'click'` or `'mouseup'`.
+- Stacked layers never call `stopImmediatePropagation()`; unrelated listeners keep firing unless `stopPropagation: true` is passed.
+- Public `.d.ts` / `.d.cts` contain zero Node-only types (`Buffer`, `NodeJS.*`) and zero `React.JSX` references.

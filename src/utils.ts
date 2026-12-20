@@ -21,6 +21,14 @@ export interface DebouncedFunction<T extends (...args: any[]) => any> {
 }
 
 /**
+ * DOM attribute that marks an external/portaled element as a logical branch of an active layer
+ * (set to `"false"` to opt a subtree out).
+ */
+export const BRANCH_ATTRIBUTE = 'data-touch-outside-branch';
+
+const BRANCH_SELECTOR = `[${BRANCH_ATTRIBUTE}]:not([${BRANCH_ATTRIBUTE}="false"])`;
+
+/**
  * Debounce utility function with cancellation support
  */
 export function debounce<T extends (...args: any[]) => any>(
@@ -28,6 +36,7 @@ export function debounce<T extends (...args: any[]) => any>(
   wait: number
 ): DebouncedFunction<T> {
   let timeout: ReturnType<typeof setTimeout> | null = null;
+  const delay = Number.isFinite(wait) ? Math.max(0, wait) : 0;
 
   const executedFunction = ((...args: Parameters<T>) => {
     const later = () => {
@@ -38,7 +47,7 @@ export function debounce<T extends (...args: any[]) => any>(
     if (timeout !== null) {
       clearTimeout(timeout);
     }
-    timeout = setTimeout(later, Math.max(0, wait));
+    timeout = setTimeout(later, delay);
   }) as DebouncedFunction<T>;
 
   executedFunction.cancel = () => {
@@ -75,11 +84,28 @@ export function isDomElement(value: unknown): value is Element {
   );
 }
 
+function getShadowHost(node: Node): Node | null {
+  if (typeof (node as { getRootNode?: unknown }).getRootNode !== 'function') {
+    return null;
+  }
+  const root = node.getRootNode();
+  if (!root || root === node) {
+    return null;
+  }
+  if ((root as { nodeType?: unknown }).nodeType === 11) {
+    const host = (root as { host?: unknown }).host;
+    if (isDomNode(host)) {
+      return host;
+    }
+  }
+  return null;
+}
+
 /**
- * Check if element contains the target element (Shadow DOM & cross-realm aware when event is supplied)
+ * Check if element contains the target element (Shadow DOM & cross-realm aware)
  */
 export function containsElement(
-  element: HTMLElement | null,
+  element: Element | null,
   target: EventTarget | null,
   event?: Event
 ): boolean {
@@ -98,7 +124,24 @@ export function containsElement(
     return false;
   }
 
-  return element.contains(target);
+  if (target === element || element.contains(target)) {
+    return true;
+  }
+
+  let current: Node | null = getShadowHost(target);
+  if (!current) {
+    return false;
+  }
+  const visited = new Set<Node>();
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    if (current === element || element.contains(current)) {
+      return true;
+    }
+    current = getShadowHost(current);
+  }
+
+  return false;
 }
 
 function safeElementMatchesSelector(node: unknown, selector: string): boolean {
@@ -112,42 +155,115 @@ function safeElementMatchesSelector(node: unknown, selector: string): boolean {
   }
 }
 
-/**
- * Check whether a target node should be ignored via ignoreRefs or ignoreSelector
- */
-export function isElementIgnored(
+function matchesSelectorWithShadowFallback(
   target: EventTarget | null,
-  ignoreRefs?: Array<RefObject<HTMLElement | null>>,
-  ignoreSelector?: string,
+  selector: string,
   event?: Event
 ): boolean {
-  if (ignoreRefs && ignoreRefs.length > 0) {
-    for (const ref of ignoreRefs) {
-      if (ref.current && containsElement(ref.current, target, event)) {
+  if (safeElementMatchesSelector(target, selector)) {
+    return true;
+  }
+
+  if (event && typeof event.composedPath === 'function') {
+    for (const node of event.composedPath()) {
+      if (safeElementMatchesSelector(node, selector)) {
         return true;
       }
     }
   }
 
+  if (!isDomNode(target)) {
+    return false;
+  }
+
+  if (target.parentElement && safeElementMatchesSelector(target.parentElement, selector)) {
+    return true;
+  }
+
+  let current: Node | null = getShadowHost(target);
+  if (!current) {
+    return false;
+  }
+  const visited = new Set<Node>();
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    if (safeElementMatchesSelector(current, selector)) {
+      return true;
+    }
+    if (current.parentElement && safeElementMatchesSelector(current.parentElement, selector)) {
+      return true;
+    }
+    current = getShadowHost(current);
+  }
+
+  return false;
+}
+
+function isTargetInRefs(
+  target: EventTarget | null,
+  refs?: ReadonlyArray<RefObject<Element | null>>,
+  event?: Event
+): boolean {
+  if (!refs || refs.length === 0) {
+    return false;
+  }
+  for (const ref of refs) {
+    if (ref?.current && containsElement(ref.current, target, event)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * @internal Check whether a target belongs to `branchRefs`, `additionalRefs`, or `[data-touch-outside-branch]`.
+ */
+export function isBranchTarget(
+  target: EventTarget | null,
+  branchRefs?: ReadonlyArray<RefObject<Element | null>>,
+  additionalRefs?: ReadonlyArray<RefObject<Element | null>>,
+  event?: Event
+): boolean {
+  if (isTargetInRefs(target, branchRefs, event) || isTargetInRefs(target, additionalRefs, event)) {
+    return true;
+  }
+  return matchesSelectorWithShadowFallback(target, BRANCH_SELECTOR, event);
+}
+
+/**
+ * @internal Follows open ShadowRoot `activeElement` chains to locate the deepest focused element.
+ */
+export function getDeepActiveElement(doc: Document): Element | null {
+  let active: Element | null = doc.activeElement;
+  let depth = 0;
+  while (active && depth < 32) {
+    const shadowActive = (active as { shadowRoot?: { activeElement?: Element | null } | null })
+      .shadowRoot?.activeElement;
+    if (!shadowActive || shadowActive === active) {
+      break;
+    }
+    active = shadowActive;
+    depth += 1;
+  }
+  return active;
+}
+
+/**
+ * Check whether a target node should be ignored via ignoreRefs or ignoreSelector
+ */
+export function isElementIgnored(
+  target: EventTarget | null,
+  ignoreRefs?: ReadonlyArray<RefObject<Element | null>>,
+  ignoreSelector?: string,
+  event?: Event
+): boolean {
+  if (isTargetInRefs(target, ignoreRefs, event)) {
+    return true;
+  }
+
   const trimmedSelector = ignoreSelector?.trim();
-  if (trimmedSelector) {
-    if (safeElementMatchesSelector(target, trimmedSelector)) {
-      return true;
-    }
-    if (
-      isDomNode(target) &&
-      target.parentElement &&
-      safeElementMatchesSelector(target.parentElement, trimmedSelector)
-    ) {
-      return true;
-    }
-    if (event && typeof event.composedPath === 'function') {
-      for (const node of event.composedPath()) {
-        if (safeElementMatchesSelector(node, trimmedSelector)) {
-          return true;
-        }
-      }
-    }
+  if (trimmedSelector && matchesSelectorWithShadowFallback(target, trimmedSelector, event)) {
+    return true;
   }
 
   return false;
@@ -158,7 +274,7 @@ export function isElementIgnored(
  */
 export function isTargetIgnored(
   event: Event,
-  ignoreRefs?: Array<RefObject<HTMLElement | null>>,
+  ignoreRefs?: ReadonlyArray<RefObject<Element | null>>,
   ignoreSelector?: string
 ): boolean {
   return isElementIgnored(event.target, ignoreRefs, ignoreSelector, event);

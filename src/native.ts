@@ -8,14 +8,15 @@ import React, {
   useRef,
   useState
 } from 'react';
-import { defaultLayerStack, type LayerId, type LayerStack } from './layerStack';
+import { resolveLayerStack, type LayerId, type LayerStack } from './layerStack';
 import { debounce, devWarn, isReactNative } from './utils';
 import { useTouchOutside } from './useTouchOutside';
 import type {
   TouchOutsideEventType,
   TouchOutsideNativeOptions,
   TouchOutsideNativeReturn,
-  TouchOutsideOptions
+  TouchOutsideOptions,
+  TouchOutsideReason
 } from './types';
 
 /**
@@ -74,6 +75,7 @@ function pushNativeLayerOrdered(stack: LayerStack, id: LayerId, ancestors: reado
       nativeCommitBatches.delete(stack);
     });
   }
+  removeNativeBatchEntry(stack, id);
   stack.push(id);
   batch.push({ id, ancestors });
   const descendants = batch
@@ -133,8 +135,22 @@ export function TouchOutsideProvider({
   const layersRef = useRef(new Map<LayerId, NativeLayerRecord>());
   const gesturesRef = useRef(new Map<number, Gesture>());
   const currentGestureRef = useRef<Gesture | null>(null);
+  const mountedRef = useRef(true);
   const thresholdRef = useRef(tapMoveThreshold);
-  thresholdRef.current = tapMoveThreshold;
+
+  useIsomorphicLayoutEffect(() => {
+    thresholdRef.current = tapMoveThreshold;
+  });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const gestures = gesturesRef.current;
+    return () => {
+      mountedRef.current = false;
+      currentGestureRef.current = null;
+      gestures.clear();
+    };
+  }, []);
 
   const registry = useMemo<TouchOutsideRegistry>(
     () => ({
@@ -182,6 +198,9 @@ export function TouchOutsideProvider({
       Promise.resolve().then(() => {
         if (currentGestureRef.current === gesture) {
           currentGestureRef.current = null;
+        }
+        if (!mountedRef.current) {
+          return;
         }
         dispatch('touchstart', gesture, event);
       });
@@ -270,7 +289,7 @@ export interface NativeLayerOptions {
   stack?: boolean | LayerStack;
   debounceMs?: number;
   ignoreEvents?: (event: any) => boolean;
-  onOutside?: (event: any) => void;
+  onOutside?: (event: any, reason: TouchOutsideReason) => void;
   onInside?: (event: any) => void;
 }
 
@@ -285,7 +304,7 @@ export interface NativeLayerResult {
  * Internal: registers a native layer with the nearest TouchOutsideProvider.
  */
 export function useNativeLayer(
-  callback: (event: any) => void,
+  callback: (event: any, reason: TouchOutsideReason) => void,
   options: NativeLayerOptions
 ): NativeLayerResult {
   const { enabled, eventType, stack, debounceMs = 0, ignoreEvents, onOutside, onInside } = options;
@@ -294,8 +313,7 @@ export function useNativeLayer(
   const [id] = useState<symbol>(() => Symbol('touch-outside-native-layer'));
   const [state, setState] = useState({ isInside: false, isOutside: false });
 
-  const activeStack: LayerStack | null =
-    stack === true ? defaultLayerStack : stack && typeof stack === 'object' ? stack : null;
+  const activeStack = resolveLayerStack(stack);
 
   const callbackRef = useRef(callback);
   const onOutsideRef = useRef(onOutside);
@@ -303,22 +321,25 @@ export function useNativeLayer(
   const ignoreEventsRef = useRef(ignoreEvents);
   const enabledRef = useRef(enabled);
   const stackRef = useRef(activeStack);
-  callbackRef.current = callback;
-  onOutsideRef.current = onOutside;
-  onInsideRef.current = onInside;
-  ignoreEventsRef.current = ignoreEvents;
-  enabledRef.current = enabled;
-  stackRef.current = activeStack;
 
   const eventKey = Array.isArray(eventType) ? eventType.join(',') : String(eventType);
   const triggers = useMemo(() => toNativeTriggers(eventType), [eventKey]);
   const triggersRef = useRef(triggers);
-  triggersRef.current = triggers;
+
+  useIsomorphicLayoutEffect(() => {
+    callbackRef.current = callback;
+    onOutsideRef.current = onOutside;
+    onInsideRef.current = onInside;
+    ignoreEventsRef.current = ignoreEvents;
+    enabledRef.current = enabled;
+    stackRef.current = activeStack;
+    triggersRef.current = triggers;
+  });
 
   const invokeOutside = useMemo(() => {
-    const run = (event: any) => {
-      callbackRef.current(event);
-      onOutsideRef.current?.(event);
+    const run = (event: any, reason: TouchOutsideReason) => {
+      callbackRef.current(event, reason);
+      onOutsideRef.current?.(event, reason);
     };
     return debounceMs > 0 ? debounce(run, debounceMs) : run;
   }, [debounceMs]);
@@ -373,7 +394,7 @@ export function useNativeLayer(
           setState((prev) =>
             !prev.isInside && prev.isOutside ? prev : { isInside: false, isOutside: true }
           );
-          invokeOutside(event);
+          invokeOutside(event, 'native');
         }
       }
     });
@@ -402,7 +423,7 @@ export function useNativeLayer(
  *   `eventType: 'touchstart'` by default.
  */
 export function useTouchOutsideNative(
-  callback: (event: any) => void,
+  callback: (event: any, reason: TouchOutsideReason) => void,
   options: TouchOutsideNativeOptions | TouchOutsideOptions = {}
 ): TouchOutsideNativeReturn {
   const native = isReactNative();

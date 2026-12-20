@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-20
+
+### Features
+- **Focus-outside detection (`detectFocusOutside`):** Added `detectFocusOutside?: boolean` (default `false`) listening to `focusin` on `ownerDocument` while respecting `ignoreRefs`, `ignoreSelector`, `branchRefs` / `additionalRefs`, `[data-touch-outside-branch]`, `ignoreEvents`, Shadow DOM `composedPath()`, and nested `LayerStack` order. Ignores non-Element `focusin` targets (e.g. `document`).
+- **Multi-ref & portal branch support:** Added `branchRefs?: ReadonlyArray<RefObject<Element | null>>`, alias `additionalRefs`, and exported `BRANCH_ATTRIBUTE = 'data-touch-outside-branch'` (set `"false"` to opt a subtree out) so portaled submenus, popovers, toolbars, and SVG/multi-region panels behave as one logical layer across pointer, touch, focus, and iframe checks without listener churn.
+- **Dismiss reason metadata (`TouchOutsideReason`):** Exported `TouchOutsideReason = 'pointer' | 'escape' | 'focus' | 'iframe' | 'native'` and `TouchOutsideCallback`. Callbacks (`useTouchOutside`, `useDismissableLayer`, `TouchOutside`, `useTouchOutsideNative`, `TouchOutsideNative`, and `onOutside`) now pass `reason` as the second argument (100% backwards-compatible with 0- and 1-arg handlers and preserved through `debounceMs`).
+
+### Fixes
+- **Drag-out false dismissal guard:** Starting a `pointerdown`/`mousedown` inside the layer (or inside a branch / ignored element) and releasing outside no longer falsely dismisses `'click'` or `'mouseup'`. Uses passive capture tracking with next-tick reset so stopped inside clicks cannot leave the guard stuck.
+- **Mobile tap inside→outside & click dedupe:** In default `'click'` mode, taps that start inside and lift outside no longer dismiss, and synthetic click deduplication matches same-side (`inside`/`outside`) state so an immediate outside click after an inside tap is not swallowed.
+- **IME composition `Escape` guard:** `Escape` key presses with `isComposing: true` or `keyCode === 229` are now ignored so cancelling IME candidate windows never dismisses overlays.
+- **Hardened `detectIframe`:** Ignores descendant element/document `blur` events reaching `window` in `capture: true` mode (via `!isDomNode(event.target)`), ignores blur events when `ownerDoc.visibilityState === 'hidden'`, walks open ShadowRoot `activeElement` chains to detect shadow-hosted iframes, compares `tagName.toUpperCase() === 'IFRAME'`, and treats iframes inside branches as inside.
+- **Shadow DOM host walking without `composedPath()`:** `containsElement` (widened to accept `Element | null`), `isElementIgnored`, `isTargetIgnored`, and `pushLayerOrdered` now walk `getRootNode().host` with cycle guards when `event.composedPath()` is unavailable (e.g. `window.blur` or direct utility calls).
+- **React 19 Concurrent & ref cleanup safety:** Synced callback/option refs inside `useIsomorphicLayoutEffect` (preventing aborted concurrent renders from leaking uncommitted closures) and preserved React 19 callback ref cleanup functions in `TouchOutside` / `TouchOutsideNative` `mergeRefs`.
+- **React Native provider hardening:** Deduplicated commit-batch entries in `pushNativeLayerOrdered`, guarded `TouchOutsideProvider`'s queued microtask dispatch against post-unmount execution, and cleared active `gesturesRef` entries on unmount.
+- **`debounce` hardening:** Guards `NaN` / non-finite wait values to `0`.
+
+### AI Discoverability & Trust Files
+- Added and published `llms.txt` (also exported via `"./llms.txt": "./llms.txt"`), `AGENTS.md`, `SECURITY.md`, and `skills/react-touch-outside/SKILL.md`.
+- Updated `README.md` with a competitor comparison table (vs Radix `DismissableLayer` & `usehooks-ts`), v1.6.0 examples, and AI discoverability links. Updated `demo/index.html` header badge to `v1.6.0`.
+
 ## [1.5.0] - 2026-12-13
 
 ### Fixes

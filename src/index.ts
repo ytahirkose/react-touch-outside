@@ -29,6 +29,7 @@ export {
   containsElement,
   isElementIgnored,
   isTargetIgnored,
+  isScrollbarEvent,
   getDefaultEventType
 } from './utils';
 

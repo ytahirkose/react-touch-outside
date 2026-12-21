@@ -39,8 +39,8 @@ export interface TouchOutsideOptions {
   onInside?: (event: Event) => void;
   /** Debounce delay in milliseconds */
   debounceMs?: number;
-  /** Element refs to treat as inside / ignore when interacted with */
-  ignoreRefs?: Array<RefObject<HTMLElement | null>>;
+  /** Element refs to treat as inside / ignore when interacted with (any `Element`, incl. SVG) */
+  ignoreRefs?: ReadonlyArray<RefObject<Element | null>>;
   /**
    * Additional element refs treated as part of the same logical layer (for example,
    * portaled submenus, popovers, toolbars, or multi-region panels).
@@ -62,6 +62,12 @@ export interface TouchOutsideOptions {
   detectEscapeKey?: boolean;
   /** Ergonomic alias for `detectEscapeKey` (overrides `detectEscapeKey` when provided) */
   enableEscape?: boolean;
+  /**
+   * Ignore mouse/pointer presses on a scrollbar (the page scrollbar or a nested scroll container's,
+   * RTL-aware) so dragging a scrollbar never dismisses the layer (default: `true`).
+   * Only affects `pointerdown` / `mousedown` / `mouseup` / `click`.
+   */
+  excludeScrollbar?: boolean;
   /** Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`, or pass a custom `LayerStack`) */
   stack?: boolean | LayerStack;
 }

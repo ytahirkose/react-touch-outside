@@ -26,6 +26,8 @@ import {
   containsElement,
   isBranchTarget,
   isElementIgnored,
+  isDetachedTarget,
+  isScrollbarEvent,
   getDeepActiveElement,
   getDefaultEventType,
   addEventListener,
@@ -44,12 +46,48 @@ interface CommitPushEntry {
 
 interface StackTouchRecord {
   time: number;
-  dedupedEvent: Event | null;
+  /** Compatibility mouse event types already swallowed for this touch. */
+  dedupedTypes: Set<string>;
+  /** The swallowed events themselves, so every layer listener skips the same event. */
+  dedupedEvents: Set<Event>;
 }
+
+/** Mouse events browsers synthesize after a touch (`mousedown` → `mouseup` → `click`). */
+const COMPAT_MOUSE_EVENTS = new Set(['mousedown', 'mouseup', 'click']);
+const POINTER_LIKE_EVENTS = new Set(['pointerdown', 'mousedown', 'mouseup', 'click']);
 
 const commitBatches = new WeakMap<LayerStack, CommitPushEntry[]>();
 const handledLayerEvents = new WeakSet<Event>();
 const stackLastTouchDismissTime = new WeakMap<LayerStack, StackTouchRecord>();
+/** Per-stack liveness probes: a registered layer is "dormant" while its element is not mounted. */
+const layerLiveness = new WeakMap<LayerStack, Map<LayerId, () => boolean>>();
+
+/**
+ * Whether `id` is the topmost *live* layer of `stack`. Layers registered by this library whose
+ * element is not mounted (e.g. an always-enabled hook whose popover is closed) are skipped, so a
+ * dormant child never blocks its parent from dismissing. Ids pushed by other code count as live.
+ */
+function isEffectiveTop(stack: LayerStack, id: LayerId): boolean {
+  const depth = stack.getDepth(id);
+  if (depth === 0) {
+    return false;
+  }
+  const size = stack.size();
+  if (depth === size) {
+    return true;
+  }
+  const registry = layerLiveness.get(stack);
+  if (!registry) {
+    return false;
+  }
+  let dormantAbove = 0;
+  for (const [otherId, isLive] of registry) {
+    if (otherId !== id && stack.getDepth(otherId) > depth && !isLive()) {
+      dormantAbove += 1;
+    }
+  }
+  return size - depth === dormantAbove;
+}
 
 function removeBatchEntry(stack: LayerStack, id: LayerId): void {
   const batch = commitBatches.get(stack);
@@ -123,6 +161,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     detectFocusOutside = false,
     detectEscapeKey = false,
     enableEscape,
+    excludeScrollbar = true,
     stack,
     externalRef,
     trackStackState = false
@@ -156,6 +195,8 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   const enabledRef = useRef(enabled);
   const lastTouchTimeRef = useRef(0);
   const lastTouchWasOutsideRef = useRef<boolean | null>(null);
+  const dedupedCompatTypesRef = useRef<Set<string>>(new Set());
+  const excludeScrollbarRef = useRef(excludeScrollbar);
   const pressStartedInsideRef = useRef(false);
   const pressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tracksClickRef = useRef(false);
@@ -172,6 +213,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     ignoreSelectorRef.current = ignoreSelector;
     activeStackRef.current = activeStack;
     enabledRef.current = enabled;
+    excludeScrollbarRef.current = excludeScrollbar;
   });
 
   const isEventTargetWithin = useCallback(
@@ -211,6 +253,13 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       ? activeStack.subscribe?.(() => setStackTick((t) => t + 1))
       : undefined;
 
+    let registry = layerLiveness.get(activeStack);
+    if (!registry) {
+      registry = new Map();
+      layerLiveness.set(activeStack, registry);
+    }
+    registry.set(layerId, () => elementRef.current != null);
+
     pushLayerOrdered(activeStack, layerId, elementRef.current);
     if (trackStackState && !activeStack.subscribe) {
       setStackTick((t) => t + 1);
@@ -218,6 +267,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
     return () => {
       unsubscribe?.();
+      layerLiveness.get(activeStack)?.delete(layerId);
       removeBatchEntry(activeStack, layerId);
       activeStack.remove(layerId);
     };
@@ -249,36 +299,54 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       const isInside = isEventTargetWithin(element, event.target, event);
       const isOutside = !isInside;
 
+      // A target removed from the document while this event was dispatched (e.g. a portaled
+      // submenu item that unmounted itself) can no longer be located: skip it rather than
+      // misreporting it as an outside interaction.
+      if (isOutside && isDetachedTarget(event.target)) {
+        return;
+      }
+
       if (isTouchEvent) {
         lastTouchTimeRef.current = Date.now();
         lastTouchWasOutsideRef.current = isOutside;
-      } else if (event.type === 'click') {
+        dedupedCompatTypesRef.current.clear();
+      } else if (COMPAT_MOUSE_EVENTS.has(event.type)) {
+        // Mobile browsers synthesize mousedown → mouseup → click after a touch. Swallow each
+        // compatibility event type once per handled touch (same inside/outside side), so
+        // `eventType: ['mousedown', 'touchstart']` or the implicit tap + click mode fire once.
         if (
           lastTouchTimeRef.current > 0 &&
           Date.now() - lastTouchTimeRef.current < TOUCH_CLICK_DEDUPE_WINDOW_MS &&
-          lastTouchWasOutsideRef.current === isOutside
+          lastTouchWasOutsideRef.current === isOutside &&
+          !dedupedCompatTypesRef.current.has(event.type)
         ) {
-          // Ignore synthetic (ghost) click immediately following a handled touch on mobile browsers
-          lastTouchTimeRef.current = 0;
-          lastTouchWasOutsideRef.current = null;
+          dedupedCompatTypesRef.current.add(event.type);
           return;
         }
         if (currentStack) {
           const stackTouch = stackLastTouchDismissTime.get(currentStack);
           if (stackTouch) {
-            if (stackTouch.dedupedEvent === event) {
+            if (stackTouch.dedupedEvents.has(event)) {
               return;
             }
-            if (
-              stackTouch.dedupedEvent === null &&
-              Date.now() - stackTouch.time < TOUCH_CLICK_DEDUPE_WINDOW_MS
-            ) {
-              stackTouch.dedupedEvent = event;
+            if (Date.now() - stackTouch.time >= TOUCH_CLICK_DEDUPE_WINDOW_MS) {
+              stackLastTouchDismissTime.delete(currentStack);
+            } else if (!stackTouch.dedupedTypes.has(event.type)) {
+              stackTouch.dedupedTypes.add(event.type);
+              stackTouch.dedupedEvents.add(event);
               return;
             }
-            stackLastTouchDismissTime.delete(currentStack);
           }
         }
+      }
+
+      if (
+        isOutside &&
+        excludeScrollbarRef.current &&
+        POINTER_LIKE_EVENTS.has(event.type) &&
+        isScrollbarEvent(event)
+      ) {
+        return;
       }
 
       // Suppress false dismissals caused by starting a pointer/mouse press inside the layer
@@ -301,7 +369,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       if (isOutside) {
         if (currentStack) {
-          if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
+          if (handledLayerEvents.has(event) || !isEffectiveTop(currentStack, layerId)) {
             return;
           }
           // Mark the event as handled so lower layers sharing this stack skip it. We intentionally
@@ -311,7 +379,8 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
           if (isTouchEvent) {
             stackLastTouchDismissTime.set(currentStack, {
               time: Date.now(),
-              dedupedEvent: null
+              dedupedTypes: new Set(),
+              dedupedEvents: new Set()
             });
           }
         }
@@ -549,7 +618,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       const currentStack = activeStackRef.current;
       if (currentStack) {
-        if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
+        if (handledLayerEvents.has(event) || !isEffectiveTop(currentStack, layerId)) {
           return;
         }
         handledLayerEvents.add(event);
@@ -604,7 +673,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       const currentStack = activeStackRef.current;
       if (currentStack) {
-        if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
+        if (handledLayerEvents.has(event) || !isEffectiveTop(currentStack, layerId)) {
           return;
         }
         handledLayerEvents.add(event);
@@ -676,7 +745,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       const currentStack = activeStackRef.current;
       if (currentStack) {
-        if (handledLayerEvents.has(event) || !currentStack.isTop(layerId)) {
+        if (handledLayerEvents.has(event) || !isEffectiveTop(currentStack, layerId)) {
           return;
         }
         handledLayerEvents.add(event);
@@ -712,7 +781,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   }, [elementRef, enabled, detectIframe, capture, invokeOutside, isEventTargetWithin, layerId]);
 
   const depth = enabled && activeStack ? activeStack.getDepth(layerId) : 0;
-  const isTopLayer = enabled && activeStack ? activeStack.isTop(layerId) : false;
+  const isTopLayer = enabled && activeStack ? isEffectiveTop(activeStack, layerId) : false;
 
   return {
     ref: elementRef,

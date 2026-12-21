@@ -151,6 +151,10 @@ function safeElementMatchesSelector(node: unknown, selector: string): boolean {
   try {
     return node.matches(selector) || Boolean(node.closest(selector));
   } catch {
+    devWarn(
+      `invalid-selector:${selector}`,
+      `ignoreSelector ${JSON.stringify(selector)} is not a valid CSS selector and is ignored.`
+    );
     return false;
   }
 }
@@ -323,6 +327,62 @@ export function isTargetIgnored(
   ignoreSelector?: string
 ): boolean {
   return isElementIgnored(event.target, ignoreRefs, ignoreSelector, event);
+}
+
+/**
+ * @internal Returns `true` when a DOM target has been removed from its document (e.g. a menu item
+ * or portaled branch that unmounted itself while the event was still being dispatched). Such
+ * targets can no longer be located relative to the layer, so outside detection skips them.
+ */
+export function isDetachedTarget(target: EventTarget | null): boolean {
+  return isDomNode(target) && (target as { isConnected?: unknown }).isConnected === false;
+}
+
+/**
+ * Returns `true` when a mouse/pointer event was pressed on the scrollbar of its target element
+ * (the page scrollbar targets `<html>`; nested scroll containers target themselves). RTL-aware.
+ * Used by the `excludeScrollbar` option so dragging a scrollbar never dismisses a layer.
+ *
+ * @example
+ * ```ts
+ * window.addEventListener('pointerdown', (e) => {
+ *   if (isScrollbarEvent(e)) return; // user grabbed a scrollbar
+ * });
+ * ```
+ */
+export function isScrollbarEvent(event: Event): boolean {
+  const target = event.target;
+  if (!isDomElement(target)) {
+    return false;
+  }
+  const { offsetX, offsetY } = event as MouseEvent;
+  if (typeof offsetX !== 'number' || typeof offsetY !== 'number') {
+    return false;
+  }
+  const el = target as HTMLElement;
+  const { clientWidth, clientHeight, scrollWidth, scrollHeight, offsetWidth } = el;
+  if (typeof clientWidth !== 'number' || typeof clientHeight !== 'number') {
+    return false;
+  }
+  const canScrollY = clientHeight > 0 && scrollHeight > clientHeight;
+  const canScrollX = clientWidth > 0 && scrollWidth > clientWidth;
+  if (canScrollY) {
+    let rtl = false;
+    try {
+      rtl = el.ownerDocument?.defaultView?.getComputedStyle?.(el).direction === 'rtl';
+    } catch {
+      rtl = false;
+    }
+    if (rtl) {
+      const scrollbarWidth = (offsetWidth ?? 0) - clientWidth;
+      if (scrollbarWidth > 0 && offsetX <= scrollbarWidth) {
+        return true;
+      }
+    } else if (offsetX > clientWidth) {
+      return true;
+    }
+  }
+  return canScrollX && offsetY > clientHeight;
 }
 
 /**

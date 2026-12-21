@@ -23,6 +23,16 @@ export default defineConfig({
       if (!content.startsWith('"use client"')) {
         await writeFile(file, `"use client";
 ${content}`, 'utf8');
+        // Keep the source map aligned: the banner adds one generated line, so shift every mapping
+        // down by one line (a leading ';' in "mappings" is an empty first line).
+        const mapFile = `${file}.map`;
+        try {
+          const map = JSON.parse(await readFile(mapFile, 'utf8'));
+          map.mappings = `;${map.mappings}`;
+          await writeFile(mapFile, JSON.stringify(map), 'utf8');
+        } catch {
+          // No source map emitted: nothing to shift.
+        }
       }
     }
   }

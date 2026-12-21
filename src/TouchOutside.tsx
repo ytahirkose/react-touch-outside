@@ -25,7 +25,16 @@ function mergeRefs<T>(
 import type { TouchOutsideProps, TouchOutsideRef, TouchOutsideNativeProps } from './types';
 
 /**
- * A declarative component wrapper for touch/click outside detection.
+ * Declarative wrapper around {@link useTouchOutside}: renders `as` (default `'div'`) and calls
+ * `onOutside(event, reason)` for outside interactions. Accepts every {@link TouchOutsideOptions}
+ * as a prop; the forwarded ref exposes `{ element, isInside, isOutside }`.
+ *
+ * @example
+ * ```tsx
+ * <TouchOutside onOutside={() => setOpen(false)} detectEscapeKey stack>
+ *   <Menu />
+ * </TouchOutside>
+ * ```
  */
 export const TouchOutside = forwardRef<TouchOutsideRef, TouchOutsideProps>(
   (

@@ -2,6 +2,7 @@ import type React from 'react';
 import type { RefObject } from 'react';
 import type { LayerStack } from './layerStack';
 
+/** DOM event(s) that count as an outside interaction (`'click'` is the web default). */
 export type TouchOutsideEventType =
   | 'pointerdown'
   | 'mousedown'
@@ -24,8 +25,9 @@ export type TouchOutsideReason = 'pointer' | 'escape' | 'focus' | 'iframe' | 'na
 /** Callback invoked when an outside interaction or dismiss trigger is detected. */
 export type TouchOutsideCallback = (event: Event, reason: TouchOutsideReason) => void;
 
+/** Options shared by `useTouchOutside`, `useDismissableLayer` and the `TouchOutside` component. */
 export interface TouchOutsideOptions {
-  /** Whether the hook is enabled (default: true) */
+  /** Whether detection is active (default: `true`). Use `enabled: open` for overlays. */
   enabled?: boolean;
   /** Event type(s) to listen for ('click' on web, 'touchstart' on React Native by default) */
   eventType?: TouchOutsideEventType | TouchOutsideEventType[];
@@ -72,8 +74,10 @@ export interface TouchOutsideOptions {
   stack?: boolean | LayerStack;
 }
 
+/** Alias of {@link TouchOutsideOptions}. */
 export type UseTouchOutsideOptions = TouchOutsideOptions;
 
+/** Return value of `useDismissableLayer`. */
 export interface DismissableLayerReturn {
   /** Whether this layer is currently the topmost active layer in its stack */
   isTopLayer: boolean;
@@ -81,6 +85,7 @@ export interface DismissableLayerReturn {
   depth: number;
 }
 
+/** Return value of `useTouchOutside`. */
 export interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
   /** Ref to attach to the element you want to monitor */
   ref: RefObject<T | null>;
@@ -90,6 +95,7 @@ export interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
   isOutside: boolean;
 }
 
+/** Call signature of `useTouchOutside` (useful for wrappers and mocks). */
 export interface TouchOutsideHook {
   <T extends HTMLElement = HTMLDivElement>(
     callback: (event: Event, reason: TouchOutsideReason) => void,
@@ -97,12 +103,13 @@ export interface TouchOutsideHook {
   ): TouchOutsideReturn<T>;
 }
 
-// React Native specific types
+/** Options for `useTouchOutsideNative` / `TouchOutsideNative` (default `eventType: 'touchstart'`). */
 export interface TouchOutsideNativeOptions extends Omit<TouchOutsideOptions, 'eventType'> {
   /** The event type to listen for on React Native */
   eventType?: 'touchstart' | 'touchend';
 }
 
+/** Return value of `useTouchOutsideNative`. */
 export interface TouchOutsideNativeReturn extends Omit<TouchOutsideReturn<any>, 'ref'> {
   /** Ref to attach to the React Native element you want to monitor */
   ref: RefObject<any>;
@@ -110,7 +117,7 @@ export interface TouchOutsideNativeReturn extends Omit<TouchOutsideReturn<any>, 
   touchProps: { onTouchStartCapture: (event: any) => void };
 }
 
-// Component props types
+/** Props of the `TouchOutside` component (all {@link TouchOutsideOptions} plus rendering props). */
 export interface TouchOutsideProps extends TouchOutsideOptions {
   /** Children to render */
   children: React.ReactNode;
@@ -124,6 +131,7 @@ export interface TouchOutsideProps extends TouchOutsideOptions {
   wrapperProps?: Record<string, any>;
 }
 
+/** Imperative handle exposed by `TouchOutside` / `TouchOutsideNative` refs. */
 export interface TouchOutsideRef {
   /** The underlying element ref */
   element: HTMLElement | null;
@@ -133,6 +141,7 @@ export interface TouchOutsideRef {
   isOutside: boolean;
 }
 
+/** Props of the `TouchOutsideNative` component. */
 export interface TouchOutsideNativeProps extends Omit<TouchOutsideProps, 'as' | 'className' | 'style'> {
   /** React Native style object */
   style?: any;

@@ -1,8 +1,6 @@
 import type { RefObject } from 'react';
 
-/**
- * Platform detection utilities
- */
+/** `true` when running on React Native (`navigator.product === 'ReactNative'`). SSR-safe. */
 export const isReactNative = (): boolean => {
   try {
     return typeof navigator !== 'undefined' && navigator.product === 'ReactNative';
@@ -11,6 +9,7 @@ export const isReactNative = (): boolean => {
   }
 };
 
+/** `true` when a DOM `window` exists and the runtime is not React Native. SSR-safe. */
 export const isWeb = (): boolean => {
   return typeof window !== 'undefined' && !isReactNative();
 };
@@ -29,7 +28,7 @@ export const BRANCH_ATTRIBUTE = 'data-touch-outside-branch';
 const BRANCH_ANY_SELECTOR = `[${BRANCH_ATTRIBUTE}]`;
 
 /**
- * Debounce utility function with cancellation support
+ * Trailing-edge debounce with `cancel()`. Non-finite or negative waits are treated as `0`.
  */
 export function debounce<T extends (...args: any[]) => any>(
   func: T,
@@ -102,7 +101,9 @@ function getShadowHost(node: Node): Node | null {
 }
 
 /**
- * Check if element contains the target element (Shadow DOM & cross-realm aware)
+ * Whether `target` is `element` or inside it. Uses `event.composedPath()` when an event is given
+ * (open Shadow DOM, nodes removed mid-dispatch) and otherwise walks ShadowRoot hosts.
+ * Cross-realm safe (no `instanceof`).
  */
 export function containsElement(
   element: Element | null,
@@ -298,7 +299,8 @@ export function getDeepActiveElement(doc: Document): Element | null {
 }
 
 /**
- * Check whether a target node should be ignored via ignoreRefs or ignoreSelector
+ * Whether `target` is inside one of `ignoreRefs` or matches / is inside `ignoreSelector`
+ * (Shadow DOM aware). Invalid selectors never throw (a dev-only warning is logged once).
  */
 export function isElementIgnored(
   target: EventTarget | null,
@@ -318,9 +320,7 @@ export function isElementIgnored(
   return false;
 }
 
-/**
- * Check whether an event target should be ignored via ignoreRefs or ignoreSelector
- */
+/** Event flavour of {@link isElementIgnored} (uses `event.target` and `composedPath()`). */
 export function isTargetIgnored(
   event: Event,
   ignoreRefs?: ReadonlyArray<RefObject<Element | null>>,
@@ -385,9 +385,7 @@ export function isScrollbarEvent(event: Event): boolean {
   return canScrollX && offsetY > clientHeight;
 }
 
-/**
- * Get the default event type based on platform
- */
+/** Default `eventType`: `'touchstart'` on React Native, `'click'` everywhere else. */
 export function getDefaultEventType(): 'click' | 'touchstart' {
   return isReactNative() ? 'touchstart' : 'click';
 }

@@ -793,8 +793,24 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 }
 
 /**
- * A modern, performant hook for detecting clicks/touches outside of elements.
- * Works seamlessly with React (web), Shadow DOM, nested layer stacks, and React Native.
+ * Detects interactions outside an element: clicks/taps, and optionally `Escape`, focus leaving
+ * (`detectFocusOutside`) and focus entering an external `<iframe>` (`detectIframe`).
+ *
+ * Attach the returned `ref` to the element to monitor. The callback receives the DOM event and a
+ * {@link TouchOutsideReason}. Callbacks and option values are read from refs, so inline functions
+ * and arrays never re-attach listeners. Web only: on React Native use `useTouchOutsideNative`.
+ *
+ * @param callback - Called with `(event, reason)` for every outside interaction.
+ * @param options - See {@link TouchOutsideOptions}; everything is optional.
+ * @returns `{ ref, isInside, isOutside }`.
+ *
+ * @example
+ * ```tsx
+ * function Menu({ onClose }: { onClose: () => void }) {
+ *   const { ref } = useTouchOutside<HTMLUListElement>(() => onClose(), { detectEscapeKey: true });
+ *   return <ul ref={ref}>…</ul>;
+ * }
+ * ```
  */
 export function useTouchOutside<T extends HTMLElement = HTMLDivElement>(
   callback: (event: Event, reason: TouchOutsideReason) => void,
@@ -805,8 +821,22 @@ export function useTouchOutside<T extends HTMLElement = HTMLDivElement>(
 }
 
 /**
- * Convenience hook for stack-aware dismissable overlays (modals, dropdowns, popovers, tooltips).
- * Defaults to `stack: true` and `enableEscape: true`.
+ * Stack-aware dismissal for overlays you already hold a ref to (modals, dropdowns, popovers,
+ * tooltips). Defaults to `stack: true` (shared {@link defaultLayerStack}) and `enableEscape: true`,
+ * so only the topmost open layer is dismissed per outside click or `Escape` press.
+ *
+ * Pass `enabled: open` (or render the hook only while open) so closed overlays leave the stack.
+ *
+ * @param ref - Ref to the overlay element (works with refs from Floating UI, forwardRef, etc.).
+ * @param onDismiss - Called with `(event, reason)`.
+ * @param options - Same as {@link TouchOutsideOptions}.
+ * @returns `{ isTopLayer, depth }` (re-rendered when the stack changes).
+ *
+ * @example
+ * ```tsx
+ * const panelRef = useRef<HTMLDivElement>(null);
+ * const { isTopLayer } = useDismissableLayer(panelRef, (_e, reason) => close(reason), { enabled: open });
+ * ```
  */
 export function useDismissableLayer<T extends HTMLElement = HTMLElement>(
   ref: RefObject<T | null>,

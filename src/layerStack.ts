@@ -1,16 +1,34 @@
+/** Identifier of a layer inside a {@link LayerStack}. Hooks use unique symbols internally. */
 export type LayerId = symbol | string;
 
+/**
+ * LIFO stack used to decide which nested overlay handles an outside click / `Escape`.
+ * Create isolated stacks with {@link createLayerStack}; you can also push your own ids to make
+ * non-library overlays block the layers below them.
+ */
 export interface LayerStack {
+  /** Push `id` on top (moving it if already present). Returns the new size. */
   push(id: LayerId): number;
+  /** Remove `id` wherever it is. No-op when absent. */
   remove(id: LayerId): void;
+  /** Whether `id` is the topmost entry. */
   isTop(id: LayerId): boolean;
+  /** 1-based position of `id` (0 when absent). */
   getDepth(id: LayerId): number;
+  /** Number of registered layers. */
   size(): number;
+  /** Subscribe to push/remove changes. Returns an unsubscribe function. */
   subscribe?(listener: () => void): () => void;
 }
 
 /**
  * Creates an isolated LIFO layer stack for coordinating nested modals, dropdowns, popovers, and tooltips.
+ *
+ * @example
+ * ```tsx
+ * const editorStack = createLayerStack();
+ * useTouchOutside(close, { stack: editorStack }); // independent of defaultLayerStack
+ * ```
  */
 export function createLayerStack(): LayerStack {
   const layers: LayerId[] = [];

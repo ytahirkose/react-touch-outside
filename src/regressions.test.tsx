@@ -198,10 +198,10 @@ describe('regressions (unreleased fixes)', () => {
       const { rerender } = render(
         <Harness onOutside={onOutside} options={{ ignoreSelector: '.ignore-a' }} />
       );
-      const initialAdds = addSpy.mock.calls.length;
+      const initialAdds = addSpy.mock.calls.filter((c) => c[0] !== 'error').length;
 
       rerender(<Harness onOutside={onOutside} options={{ ignoreSelector: '.ignore-b' }} />);
-      expect(addSpy.mock.calls.length).toBe(initialAdds);
+      expect(addSpy.mock.calls.filter((c) => c[0] !== 'error').length).toBe(initialAdds);
 
       fireEvent.click(screen.getByTestId('ignored-b'));
       expect(onOutside).not.toHaveBeenCalled();

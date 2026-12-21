@@ -30,7 +30,7 @@ jobs:
           node-version: 20
 
       - name: Install and Build
-        run: npm install && npm run build
+        run: npm ci && npm run build
 
       - name: Prepare Pages artifact
         run: |

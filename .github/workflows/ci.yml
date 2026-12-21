@@ -6,14 +6,22 @@ on:
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
-    name: Test
+    name: Node ${{ matrix.node-version }} / React ${{ matrix.react }}
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [20, 22]
+        node-version: [20, 22, 24]
+        react: [19]
+        include:
+          - node-version: 22
+            react: 18
 
     steps:
       - name: Checkout code
@@ -23,9 +31,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Install React ${{ matrix.react }}
+        if: matrix.react != 19
+        run: npm install --no-save react@${{ matrix.react }} react-dom@${{ matrix.react }}
 
       - name: Run type checking
         run: npm run type-check
@@ -38,3 +51,15 @@ jobs:
 
       - name: Run build
         run: npm run build
+
+      - name: Check build output
+        run: |
+          for f in dist/index.js dist/index.cjs; do
+            head -c 13 "$f" | grep -q '"use client";' || { echo "missing \"use client\" in $f"; exit 1; }
+          done
+          if grep -nE 'Buffer|NodeJS\.|React\.JSX' dist/index.d.ts dist/index.d.cts; then
+            echo "Node-only or React.JSX types leaked into declarations"; exit 1
+          fi
+          node -e "const m=require('./dist/index.cjs'); if (typeof m.useTouchOutside !== 'function') process.exit(1)"
+          node --input-type=module -e "import('./dist/index.js').then(m => { if (typeof m.useTouchOutside !== 'function') process.exit(1) })"
+          npm pack --dry-run

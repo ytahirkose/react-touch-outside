@@ -195,11 +195,11 @@ describe('react-touch-outside', () => {
     }
 
     render(<InlineCallbackComponent />);
-    const initialAddCount = addSpy.mock.calls.length;
+    const initialAddCount = addSpy.mock.calls.filter((c) => c[0] !== 'error').length;
 
     fireEvent.click(screen.getByTestId('rerender'));
     fireEvent.click(screen.getByTestId('rerender'));
-    expect(addSpy.mock.calls.length).toBe(initialAddCount);
+    expect(addSpy.mock.calls.filter((c) => c[0] !== 'error').length).toBe(initialAddCount);
   });
 
   it('TouchOutside component invokes onOutside once and exposes imperative ref', () => {
@@ -977,7 +977,7 @@ describe('react-touch-outside', () => {
       }
 
       render(<IgnoreEventsHarness />);
-      const initialAdds = addSpy.mock.calls.length;
+      const initialAdds = addSpy.mock.calls.filter((c) => c[0] !== 'error').length;
 
       // While blockAll is true, outside clicks and Escape are ignored
       fireEvent.click(screen.getByTestId('normal-outside'));
@@ -986,7 +986,7 @@ describe('react-touch-outside', () => {
 
       // Flip blockAll to false -> inline ignoreEvents ref updates without re-binding window listeners
       fireEvent.click(screen.getByTestId('toggle-block'));
-      expect(addSpy.mock.calls.length).toBe(initialAdds);
+      expect(addSpy.mock.calls.filter((c) => c[0] !== 'error').length).toBe(initialAdds);
 
       // data-skip="yes" still ignored by latest predicate, normal outside fires
       fireEvent.click(screen.getByTestId('skip-btn'));

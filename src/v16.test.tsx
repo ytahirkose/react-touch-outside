@@ -448,7 +448,7 @@ describe('v1.6.0 audit fixes and new features', () => {
       }
 
       render(<ChurnHarness />);
-      const initialAdds = addSpy.mock.calls.length;
+      const initialAdds = addSpy.mock.calls.filter((c) => c[0] !== 'error').length;
       const wrapped = screen.getByTestId('wrapped');
       expect(wrapped.hasAttribute('branchRefs')).toBe(false);
       expect(wrapped.hasAttribute('additionalRefs')).toBe(false);
@@ -456,7 +456,7 @@ describe('v1.6.0 audit fixes and new features', () => {
 
       fireEvent.click(screen.getByTestId('bump'));
       fireEvent.click(screen.getByTestId('bump'));
-      expect(addSpy.mock.calls.length).toBe(initialAdds);
+      expect(addSpy.mock.calls.filter((c) => c[0] !== 'error').length).toBe(initialAdds);
     });
   });
 
@@ -704,7 +704,9 @@ describe('v1.6.0 audit fixes and new features', () => {
       outer.remove();
     });
 
-    it('preserves React 19 ref cleanup functions in TouchOutside wrapperProps.ref', () => {
+    // Ref cleanup functions are a React 19 feature.
+    it.runIf(Number(React.version.split('.')[0]) >= 19)(
+      'preserves React 19 ref cleanup functions in TouchOutside wrapperProps.ref', () => {
       const cleanup = vi.fn();
       const attached: Array<HTMLDivElement | null> = [];
       const userRef = (node: HTMLDivElement | null) => {

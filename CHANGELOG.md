@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-21
+
+### Fixes
+- **Nested `data-touch-outside-branch="false"` subtree opt-out (`src/utils.ts`):** `isBranchTarget()` now checks the nearest ancestor carrying `data-touch-outside-branch` (across `composedPath()` and Shadow DOM hosts with cycle guards), so setting `data-touch-outside-branch="false"` inside a parent branch properly opts the subtree out (and an inner `"true"` opts back in).
+- **Demo:** Updated version badge to `v1.6.1`.
+
 ## [1.6.0] - 2026-12-20
 
 ### Features

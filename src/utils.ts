@@ -26,7 +26,7 @@ export interface DebouncedFunction<T extends (...args: any[]) => any> {
  */
 export const BRANCH_ATTRIBUTE = 'data-touch-outside-branch';
 
-const BRANCH_SELECTOR = `[${BRANCH_ATTRIBUTE}]:not([${BRANCH_ATTRIBUTE}="false"])`;
+const BRANCH_ANY_SELECTOR = `[${BRANCH_ATTRIBUTE}]`;
 
 /**
  * Debounce utility function with cancellation support
@@ -215,8 +215,53 @@ function isTargetInRefs(
   return false;
 }
 
+function getBranchAttributeState(node: unknown): boolean | null {
+  if (!isDomElement(node) || !node.hasAttribute(BRANCH_ATTRIBUTE)) {
+    return null;
+  }
+  return node.getAttribute(BRANCH_ATTRIBUTE) !== 'false';
+}
+
+function matchesBranchAttribute(target: EventTarget | null, event?: Event): boolean {
+  if (event && typeof event.composedPath === 'function') {
+    const path = event.composedPath();
+    if (path.length > 0) {
+      for (const node of path) {
+        const state = getBranchAttributeState(node);
+        if (state !== null) {
+          return state;
+        }
+      }
+      return false;
+    }
+  }
+
+  let current: Node | null = isDomNode(target) ? target : null;
+  const visited = new Set<Node>();
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    const el = isDomElement(current) ? current : current.parentElement;
+    if (el) {
+      let nearest: Element | null = null;
+      try {
+        nearest = el.closest(BRANCH_ANY_SELECTOR);
+      } catch {
+        nearest = null;
+      }
+      if (nearest) {
+        return nearest.getAttribute(BRANCH_ATTRIBUTE) !== 'false';
+      }
+    }
+    current = getShadowHost(current);
+  }
+
+  return false;
+}
+
 /**
  * @internal Check whether a target belongs to `branchRefs`, `additionalRefs`, or `[data-touch-outside-branch]`.
+ * The nearest ancestor carrying `data-touch-outside-branch` wins, so `"false"` opts a nested subtree out
+ * (and an inner `"true"` opts back in).
  */
 export function isBranchTarget(
   target: EventTarget | null,
@@ -227,7 +272,7 @@ export function isBranchTarget(
   if (isTargetInRefs(target, branchRefs, event) || isTargetInRefs(target, additionalRefs, event)) {
     return true;
   }
-  return matchesSelectorWithShadowFallback(target, BRANCH_SELECTOR, event);
+  return matchesBranchAttribute(target, event);
 }
 
 /**

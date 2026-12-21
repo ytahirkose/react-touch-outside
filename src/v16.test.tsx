@@ -361,6 +361,16 @@ describe('v1.6.0 audit fixes and new features', () => {
             {createPortal(
               <div {...{ [BRANCH_ATTRIBUTE]: 'submenu' }} data-testid="portal-attr">
                 <span data-testid="portal-attr-child">Submenu item</span>
+                <div {...{ [BRANCH_ATTRIBUTE]: 'false' }} data-testid="nested-opt-out">
+                  <button type="button" data-testid="nested-opt-out-btn">
+                    Opted-out nested
+                  </button>
+                  <div {...{ [BRANCH_ATTRIBUTE]: 'true' }}>
+                    <button type="button" data-testid="nested-opt-in-btn">
+                      Opted-in again
+                    </button>
+                  </div>
+                </div>
               </div>,
               document.body
             )}
@@ -382,9 +392,15 @@ describe('v1.6.0 audit fixes and new features', () => {
       fireEvent.click(screen.getByTestId('portal-additional'));
       fireEvent.click(screen.getByTestId('svg-circle'));
       fireEvent.click(screen.getByTestId('portal-attr-child'));
+      fireEvent.click(screen.getByTestId('nested-opt-in-btn'));
       expect(onOutside).not.toHaveBeenCalled();
-      expect(onInside).toHaveBeenCalledTimes(4);
+      expect(onInside).toHaveBeenCalledTimes(5);
       expect(screen.getByTestId('status')).toHaveTextContent('true:false');
+
+      // Nested data-touch-outside-branch="false" inside a branch opts the subtree out
+      fireEvent.click(screen.getByTestId('nested-opt-out-btn'));
+      expect(onOutside).toHaveBeenCalledTimes(1);
+      onOutside.mockClear();
 
       // Focusing iframe inside a branch does not dismiss
       Object.defineProperty(document, 'activeElement', {

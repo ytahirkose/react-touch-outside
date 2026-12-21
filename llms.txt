@@ -2,7 +2,7 @@
 
 > Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking, cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
 
-Version: 1.6.0
+Version: 1.7.0
 License: MIT
 Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`)
 Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/index.d.ts` / `./dist/index.d.cts`)
@@ -22,7 +22,7 @@ Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/i
 - `BRANCH_ATTRIBUTE` — `'data-touch-outside-branch'` (set value to `"false"` to opt a subtree out)
 - `TAP_MOVE_THRESHOLD_PX` — `10`
 - Types: `TouchOutsideReason`, `TouchOutsideCallback`, `TouchOutsideEventType`, `TouchOutsideOptions`, `UseTouchOutsideOptions`, `DismissableLayerReturn`, `TouchOutsideReturn`, `TouchOutsideHook`, `TouchOutsideNativeOptions`, `TouchOutsideNativeReturn`, `TouchOutsideProps`, `TouchOutsideRef`, `TouchOutsideNativeProps`, `LayerStack`, `LayerId`
-- Utilities: `isReactNative`, `isWeb`, `isDomNode`, `isDomElement`, `debounce`, `containsElement`, `isElementIgnored`, `isTargetIgnored`, `getDefaultEventType`
+- Utilities: `isReactNative`, `isWeb`, `isDomNode`, `isDomElement`, `debounce`, `containsElement`, `isElementIgnored`, `isTargetIgnored`, `isScrollbarEvent`, `getDefaultEventType`
 
 ## Dismiss Reasons (`TouchOutsideReason`)
 
@@ -41,10 +41,11 @@ Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/i
 - `onOutside?: (event: Event, reason: TouchOutsideReason) => void`
 - `onInside?: (event: Event) => void`
 - `debounceMs?: number` (default `0`, auto-cancelled on unmount / disable)
-- `ignoreRefs?: Array<RefObject<HTMLElement | null>>`
+- `ignoreRefs?: ReadonlyArray<RefObject<Element | null>>`
 - `branchRefs?: ReadonlyArray<RefObject<Element | null>>` — additional refs treated as part of the same logical layer
 - `additionalRefs?: ReadonlyArray<RefObject<Element | null>>` — alias for `branchRefs` (merged if both supplied)
-- `ignoreSelector?: string` — safely catches invalid selectors; supports Text nodes & Shadow DOM
+- `ignoreSelector?: string` — invalid selectors never throw (one dev warning); supports Text nodes & Shadow DOM
+- `excludeScrollbar?: boolean` (default `true`) — presses on the page or a scroll container scrollbar never dismiss (RTL-aware)
 - `ignoreEvents?: (event: Event) => boolean`
 - `detectFocusOutside?: boolean` (default `false`)
 - `detectIframe?: boolean` (default `false`)
@@ -103,10 +104,19 @@ const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reas
 // <View ref={ref} {...touchProps}>...</View>
 ```
 
+### Gotchas (choose the right option)
+- Trigger button toggles the overlay → add it to `ignoreRefs`, otherwise the trigger click counts as outside and re-opens.
+- Portaled submenu → `branchRefs: [portalRef]` or `data-touch-outside-branch` on the portal root.
+- Let a child widget consume `Escape` → `ignoreEvents: (e) => e.defaultPrevented`.
+- Ignore right/middle clicks with `pointerdown` → `ignoreEvents: (e) => (e as PointerEvent).button !== 0`.
+- Overlays in a stack → `enabled: open` (closed/unmounted layers are skipped anyway since 1.7.0).
+- More recipes & troubleshooting: `llms-full.txt` (also exported as `react-touch-outside/llms-full.txt`) and docs/GUIDE.md.
+
 ## Notes & Invariants
 
 - `"use client";` is prepended at byte 0 of `dist/index.js` and `dist/index.cjs`.
 - SSR-safe: guards `window`, `document`, and `navigator`.
+- Touch-safe: synthetic `mousedown`/`mouseup`/`click` after a handled touch are deduplicated (also across a layer stack); targets detached from the document mid-dispatch are skipped.
 - Drag-out safe: pressing inside (or inside a branch / ignored element) and releasing outside never dismisses `'click'` or `'mouseup'`.
 - Stacked layers never call `stopImmediatePropagation()`; unrelated listeners keep firing unless `stopPropagation: true` is passed.
 - Public `.d.ts` / `.d.cts` contain zero Node-only types (`Buffer`, `NodeJS.*`) and zero `React.JSX` references.

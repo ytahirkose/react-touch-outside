@@ -21,7 +21,7 @@ Run from the package root (`/Users/yasartahirkose/Desktop/npm-packages/react-tou
 - `src/useTouchOutside.ts` — `useTouchOutside`, `useDismissableLayer`, `TAP_MOVE_THRESHOLD_PX`, press-origin drag-out guard, mobile tap dedupe, `Escape` IME guard, `focusin` focus-outside detection, hardened `detectIframe`, LIFO `LayerStack` commit-ordered registration
 - `src/native.ts` — zero-`react-native`-import React Native support via `TouchOutsideProvider`, `useNativeLayer`, and `useTouchOutsideNative`
 - `src/TouchOutside.tsx` — `TouchOutside` and `TouchOutsideNative` `forwardRef` components (`React.createElement` only, React 19 ref cleanup forwarding)
-- `src/index.test.tsx`, `src/regressions.test.tsx`, `src/v16.test.tsx` — Vitest + Testing Library test suites
+- `src/index.test.tsx`, `src/regressions.test.tsx`, `src/v16.test.tsx`, `src/v17.test.tsx` — Vitest + Testing Library test suites (must also pass on React 18: CI runs a React 18 job; use `it.runIf` for React-19-only behaviour and filter React 18's dev `'error'` listeners when counting `addEventListener` calls)
 
 ## Non-Negotiable Invariants
 
@@ -32,7 +32,9 @@ Run from the package root (`/Users/yasartahirkose/Desktop/npm-packages/react-tou
 5. **React 19 / Concurrent Mode purity.** Sync callback and option refs inside `useIsomorphicLayoutEffect`, never mutate shared state during render, and preserve React 19 callback ref cleanup functions in `mergeRefs`.
 6. **Non-starving `LayerStack`.** Track handled events per layer stack via `WeakSet<Event>`; do not call `stopImmediatePropagation()`.
 7. **Cross-realm & Shadow DOM safety.** Use duck-typed `isDomNode` / `isDomElement` instead of `instanceof Node` / `Element`, inspect `event.composedPath()`, and walk ShadowRoot hosts as fallback. Use `!isDomNode(event.target)` on `window` `blur` checks (avoids both capture-phase element blurs and Proxy window mismatches).
-8. **Docs & trust files stay in sync.** When changing public API or version, update `package.json`, `package-lock.json`, `llms.txt`, `skills/react-touch-outside/SKILL.md`, `README.md`, and `CHANGELOG.md`.
+8. **Docs & trust files stay in sync.** When changing public API or version, update `package.json`, `package-lock.json`, `llms.txt`, `llms-full.txt`, `skills/react-touch-outside/SKILL.md`, `README.md`, `docs/GUIDE.md`, `demo/index.html` (version pill) and `CHANGELOG.md`.
+9. **Stack top = topmost *live* layer.** Use `isEffectiveTop()` (skips registered layers whose element is unmounted), never raw `stack.isTop()`, inside `useTouchOutside.ts`.
+10. **Source maps stay aligned.** `tsup.config.ts` shifts `mappings` by one line when it prepends `"use client";`.
 
 ## Conventions
 

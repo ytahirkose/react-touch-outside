@@ -1,8 +1,9 @@
 # react-touch-outside
 
-[![npm version](https://badge.fury.io/js/react-touch-outside.svg)](https://badge.fury.io/js/react-touch-outside)
+[![npm version](https://img.shields.io/npm/v/react-touch-outside.svg)](https://www.npmjs.com/package/react-touch-outside)
+[![bundle size](https://img.shields.io/bundlephobia/minzip/react-touch-outside)](https://bundlephobia.com/package/react-touch-outside)
 [![Live Demo](https://img.shields.io/badge/demo-live-059669)](https://ytahirkose.github.io/react-touch-outside/)
-[![CI](https://github.com/ytahirkose/react-touch-outside/workflows/CI/badge.svg)](https://github.com/ytahirkose/react-touch-outside/actions)
+[![CI](https://github.com/ytahirkose/react-touch-outside/actions/workflows/ci.yml/badge.svg)](https://github.com/ytahirkose/react-touch-outside/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-3178c6)](https://www.typescriptlang.org/)
 
@@ -17,26 +18,35 @@ Lightweight, zero-dependency React hook & component for detecting clicks, touche
 - **Multi-ref & portal branches** — `branchRefs` (alias `additionalRefs`) and `data-touch-outside-branch` (`BRANCH_ATTRIBUTE`) treat portaled submenus, popovers, and multi-region panels as one logical layer
 - **Dismiss reason metadata** — Callbacks receive `(event, reason)` with `TouchOutsideReason` (`'pointer' | 'escape' | 'focus' | 'iframe' | 'native'`), 100% compatible with 0- and 1-arg handlers
 - **Drag-out & IME safety** — Pressing inside (or in a branch/ignored element) and releasing outside never dismisses `'click'`/`'mouseup'`; `Escape` ignores IME composition (`isComposing` / `keyCode === 229`)
-- **Mobile taps** — In `click` mode touches are evaluated as taps (`touchstart` → `touchend`, < 10px movement), so scrolling never dismisses, and the ghost `click` is suppressed
+- **Mobile taps** — In `click` mode touches are evaluated as taps (`touchstart` → `touchend`, < 10px movement), so scrolling never dismisses, and the ghost `click` is suppressed; synthetic `mousedown`/`mouseup` after a touch are deduplicated too, so `['mousedown', 'touchstart']` fires once
+- **Scrollbar & detached-target safe** — Grabbing the page or a container scrollbar never dismisses (`excludeScrollbar`, RTL-aware), and targets that unmount mid-click are not misreported as outside
 - **Shadow DOM, cross-realm & iframes** — Uses `event.composedPath()` + ShadowRoot host walking, duck-typed DOM guards, and hardened `detectIframe` (ignores capture-phase descendant blurs & hidden tabs)
 - **Zero listener churn** — Inline callbacks, selectors, predicates, and ref arrays never re-bind `window` listeners (synced post-commit for React 19 Concurrent Mode safety)
 - **Hook + Component + React Native** — `useTouchOutside`, `useDismissableLayer`, `TouchOutside`; on React Native wrap the app in `<TouchOutsideProvider as={View}>` and use `TouchOutsideNative as={View}` / `useTouchOutsideNative` ([guide](https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md#react-native-usage))
 
 ## Comparison
 
-| Capability | `react-touch-outside` | Radix `DismissableLayer` | `usehooks-ts` `useOnClickOutside` |
-| --- | --- | --- | --- |
-| Zero runtime dependencies | ✅ | ❌ (multiple `@radix-ui/*` deps) | ✅ (package ships full hook bundle) |
-| Nested LIFO `LayerStack` | ✅ (public `createLayerStack`) | ✅ (internal stack) | ❌ |
-| Focus-outside detection | ✅ (`detectFocusOutside`) | ✅ | ❌ |
-| Portal / multi-ref branches | ✅ (`branchRefs` + `data-touch-outside-branch`) | ✅ (`DismissableLayerBranch`) | Multi-ref only |
-| Dismiss `reason` metadata | ✅ (`'pointer' \| 'escape' \| 'focus' \| 'iframe' \| 'native'`) | Separate callbacks | ❌ |
-| `Escape` + IME guard | ✅ | ✅ | ❌ |
-| External `<iframe>` blur detection | ✅ (`detectIframe`) | ❌ | ❌ |
-| Shadow DOM `composedPath` + host walk | ✅ | Partial | ❌ |
-| Mobile tap scroll/ghost-click dedupe | ✅ | Partial | ❌ |
-| React Native support | ✅ (`TouchOutsideProvider`) | ❌ | ❌ |
-| `"use client";` + AI docs (`llms.txt`) | ✅ | Partial | ❌ |
+Checked against each library's published source in December 2026. "—" means not offered by that API.
+
+| Capability | `react-touch-outside` | Radix `DismissableLayer` | Floating UI `useDismiss` | React Aria `useInteractOutside` | `usehooks-ts` `useOnClickOutside` |
+| --- | --- | --- | --- | --- | --- |
+| Runtime dependencies | 0 | 5 `@radix-ui/*` | 3 | `react-aria` + 2 | 1 (`lodash.debounce`) |
+| Standalone hook for any element | ✅ | Component (internal primitive) | Needs Floating UI context | ✅ | ✅ |
+| Nested layer stack | ✅ public `createLayerStack` | ✅ internal | ✅ `FloatingTree` | — | — |
+| `Escape` (IME-safe) | ✅ | ✅ | ✅ | — (`useOverlay`) | — |
+| Focus-outside | ✅ | ✅ | `FloatingFocusManager` | — | — |
+| Portals / multiple regions | `branchRefs`, attribute | React tree + `Branch` | React tree | — | ref array |
+| Scrollbar presses ignored | ✅ (page + containers, RTL) | — | ✅ | — | — |
+| Detached-target guard | ✅ | — | — | ✅ | ✅ |
+| External `<iframe>` focus | ✅ `detectIframe` | — | — | — | — |
+| Mobile tap / scroll-safe | ✅ | `deferPointerDownOutside` | drag guard | pointerdown→click pairing | — |
+| Shadow DOM `composedPath` | ✅ (+ host walk) | — | not verified | ✅ (open roots) | — |
+| Dismiss `reason` argument | ✅ | separate callbacks | `reason` on `onOpenChange` | — | — |
+| React Native | ✅ `TouchOutsideProvider` | — | — | — | — |
+
+Pick Radix / Floating UI / React Aria if you already use those design-system primitives: they also
+manage focus, positioning and ARIA. Pick `react-touch-outside` when you need just dismissal logic
+with no dependencies, on any element, web and React Native.
 
 ## Install
 
@@ -98,8 +108,9 @@ export function StackedModal({ onClose }: { onClose: (reason: TouchOutsideReason
 | `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays |
 | `eventType` | `EventType \| EventType[]` | `'click'` | `'pointerdown' \| 'mousedown' \| 'mouseup' \| 'click' \| 'touchstart' \| 'touchend'` |
 | `branchRefs` / `additionalRefs` | `ReadonlyArray<RefObject<Element \| null>>` | — | External/portaled refs treated as part of the same logical layer |
-| `ignoreRefs` / `ignoreSelector` | Refs / `string` | — | External targets excluded from outside hits |
+| `ignoreRefs` / `ignoreSelector` | `ReadonlyArray<RefObject<Element \| null>>` / `string` | — | External targets excluded from outside hits |
 | `ignoreEvents` | `(event: Event) => boolean` | — | Predicate to ignore specific events cleanly |
+| `excludeScrollbar` | `boolean` | `true` | Ignore presses on the page or a scroll container's scrollbar (RTL-aware) |
 | `detectFocusOutside` | `boolean` | `false` | Dismiss when focus moves outside element & branches via `focusin` |
 | `detectIframe` | `boolean` | `false` | Detect focus/clicks into external `<iframe>` elements via window `blur` |
 | `detectEscapeKey` / `enableEscape` | `boolean` | `false` | Trigger outside callback on `Escape` (IME-composition safe) |
@@ -114,7 +125,8 @@ See the **[Full Guide](https://github.com/ytahirkose/react-touch-outside/blob/ma
 
 Machine-readable documentation and coding-agent guidelines ship inside the npm package:
 
-- [`llms.txt`](https://github.com/ytahirkose/react-touch-outside/blob/main/llms.txt) — concise API summary & recipes (also exported as `react-touch-outside/llms.txt`)
+- [`llms.txt`](https://github.com/ytahirkose/react-touch-outside/blob/main/llms.txt) — concise API summary, recipes & gotchas (also exported as `react-touch-outside/llms.txt`)
+- [`llms-full.txt`](https://github.com/ytahirkose/react-touch-outside/blob/main/llms-full.txt) — llms.txt + full guide + exact public TypeScript declarations, regenerated on every build (`react-touch-outside/llms-full.txt`)
 - [`AGENTS.md`](https://github.com/ytahirkose/react-touch-outside/blob/main/AGENTS.md) — repository conventions, commands, architecture, and invariants
 - [`skills/react-touch-outside/SKILL.md`](https://github.com/ytahirkose/react-touch-outside/blob/main/skills/react-touch-outside/SKILL.md) — practical agent skill guide with copy-ready patterns
 - [`SECURITY.md`](https://github.com/ytahirkose/react-touch-outside/blob/main/SECURITY.md) — supported versions, reporting policy, and security model

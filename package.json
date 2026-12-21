@@ -1,6 +1,6 @@
 {
   "name": "react-touch-outside",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "A modern, performant React hook and component for detecting clicks/touches outside of elements. Works on the web and on React Native (via TouchOutsideProvider). Zero dependencies, TypeScript ready, tree-shakeable.",
   "keywords": [
     "react",
@@ -34,7 +34,13 @@
     "layer-stack",
     "escape",
     "portal",
-    "llms"
+    "llms",
+    "click-outside",
+    "outside-click",
+    "useOnClickOutside",
+    "dismiss",
+    "escape-key",
+    "scrollbar"
   ],
   "author": "Yaşar Tahir Köse",
   "license": "MIT",
@@ -54,6 +60,7 @@
       }
     },
     "./llms.txt": "./llms.txt",
+    "./llms-full.txt": "./llms-full.txt",
     "./package.json": "./package.json"
   },
   "files": [
@@ -62,12 +69,13 @@
     "CHANGELOG.md",
     "LICENSE",
     "llms.txt",
+    "llms-full.txt",
     "AGENTS.md",
     "SECURITY.md",
     "skills/react-touch-outside/SKILL.md"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node scripts/build-llms-full.mjs",
     "dev": "tsup --watch",
     "test": "vitest --run",
     "test:ui": "vitest --ui",

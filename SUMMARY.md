@@ -8,7 +8,7 @@
 - ✅ Automatic platform detection
 
 ### ⚡ Performance Optimized
-- ✅ Small bundle: **~5.0KB gzipped** (~13.7KB minified ESM, whole package; tree-shakeable)
+- ✅ Small bundle: **~6.5KB gzipped** (~18.6KB minified ESM, whole package; tree-shakeable)
 - ✅ Tree-shakeable exports
 - ✅ Efficient event handling with debouncing support
 - ✅ Minimal re-renders with optimized hooks
@@ -73,11 +73,11 @@ return <View ref={ref} {...touchProps} />
 
 ## 📊 Bundle Analysis
 
-- **ESM Build**: ~13.7KB (minified)
-- **ESM Gzipped**: ~5.0KB
-- **CJS Build**: ~14.0KB (minified)
-- **CJS Gzipped**: ~5.0KB
-- **TypeScript Definitions**: ~9.9KB (`.d.ts` for ESM, `.d.cts` for CJS)
+- **ESM Build**: ~18.6KB (minified)
+- **ESM Gzipped**: ~6.5KB
+- **CJS Build**: ~19.1KB (minified)
+- **CJS Gzipped**: ~6.6KB
+- **TypeScript Definitions**: ~15KB (`.d.ts` for ESM, `.d.cts` for CJS)
 - **Zero Runtime Dependencies** (except React/React Native)
 - **Tree-shakeable**: Import only what you need
 

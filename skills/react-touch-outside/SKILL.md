@@ -1,6 +1,6 @@
 ---
 name: react-touch-outside
-description: Use react-touch-outside (v1.6.0) to implement outside click/touch/focus/Escape/iframe dismissal, portaled branch regions, nested LIFO LayerStack overlays, Shadow DOM support, and React Native outside-touch detection with zero runtime dependencies.
+description: Use react-touch-outside (v1.7.0) to implement outside click/touch/focus/Escape/iframe dismissal, portaled branch regions, nested LIFO LayerStack overlays, Shadow DOM support, and React Native outside-touch detection with zero runtime dependencies.
 ---
 
 # react-touch-outside Skill
@@ -116,4 +116,8 @@ function Popover({ onClose }: { onClose: () => void }) {
 - **Avoid redundant `stopPropagation: true` for stacked layers.** `LayerStack` already tracks handled events per stack without starving unrelated `window`/`document` listeners.
 - **No memoization needed for inline callbacks or ref arrays.** `callback`, `onOutside`, `onInside`, `ignoreRefs`, `branchRefs`, `additionalRefs`, `ignoreSelector`, and `ignoreEvents` are synced via post-commit refs with zero listener churn.
 - **Next.js App Router / RSC:** Bundles ship `"use client";` at byte 0; import directly inside client components.
+- **Scrollbars never dismiss** (`excludeScrollbar` defaults to `true`); pass `excludeScrollbar: false` to restore the old behaviour.
+- **`['mousedown', 'touchstart']` is safe on mobile** (≥1.7.0): synthetic mouse events after a touch are deduplicated. Prefer the default `'click'` mode anyway (scroll-safe taps).
+- **Prefer `enabled: open` for stacked overlays.** Since 1.7.0 an enabled layer whose element is unmounted no longer blocks its parent, but disabling closed layers keeps `depth` accurate.
+- **Let inner widgets keep `Escape`:** `ignoreEvents: (e) => e.defaultPrevented`.
 - **Dismiss reason checking:** `'pointer' | 'escape' | 'focus' | 'iframe' | 'native'` is passed as the 2nd argument to `callback`, `onOutside`, and `onDismiss` (0- and 1-arg handlers remain fully compatible).

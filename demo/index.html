@@ -413,8 +413,8 @@
       <div>
         <div class="brand-row">
           <h1>react-touch-outside</h1>
-          <span class="pill accent">v1.6.1</span>
-          <span class="pill info">~5.8 KB gzipped · 0 deps</span>
+          <span class="pill accent">v1.7.0</span>
+          <span class="pill info">~6.5 KB gzipped · 0 deps</span>
           <span class="pill" id="runtime-badge">Initializing...</span>
         </div>
         <p class="subtitle">
@@ -674,6 +674,31 @@
         );
       }
 
+      function ScrollbarCard({ addLog }) {
+        const [excludeScrollbar, setExcludeScrollbar] = useState(true);
+        const { ref } = useTouchOutside(
+          (event, reason) => addLog('danger', `Scrollbar demo: outside ${event.type} (reason: ${reason})`),
+          { eventType: 'pointerdown', excludeScrollbar }
+        );
+        const items = Array.from({ length: 30 }, (_, i) => h('div', { key: i, style: { padding: '4px 0' } }, `Row ${i + 1}`));
+        return h('section', { className: 'card' },
+          h('div', { className: 'card-title' },
+            h('span', null, 'Scrollbar presses (excludeScrollbar, v1.7.0)'),
+            h('label', { className: 'check-label' },
+              h('input', { type: 'checkbox', checked: excludeScrollbar, onChange: (e) => setExcludeScrollbar(e.target.checked) }),
+              'excludeScrollbar'
+            )
+          ),
+          h('p', { style: { fontSize: '0.84rem', color: 'var(--muted)', marginBottom: '10px' } },
+            'The left box listens to outside pointerdown. Drag the scrollbar of the list on the right: with excludeScrollbar on, nothing is logged; clicking a row still counts as outside. (Overlay scrollbars on macOS/mobile have no press area.)'
+          ),
+          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' } },
+            h('div', { ref, className: 'monitored-card' }, h('strong', null, 'Monitored box')),
+            h('div', { style: { height: '120px', overflowY: 'scroll', border: '1px solid var(--border)', borderRadius: '10px', padding: '6px 10px', fontSize: '0.84rem' } }, items)
+          )
+        );
+      }
+
       function Playground() {
         const [isOpen, setIsOpen] = useState(true);
         const [enabled, setEnabled] = useState(true);
@@ -828,6 +853,8 @@
               ),
 
               h(NestedLayerStackCard, { addLog }),
+
+              h(ScrollbarCard, { addLog }),
 
               h('section', { className: 'card' },
                 h('div', { className: 'card-title' },

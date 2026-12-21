@@ -92,4 +92,27 @@ function AdvancedExample() {
   )
 }
 
-export { ModalExample, DropdownExample, AdvancedExample }
+// Example 4: Scrollable popover with pointerdown (v1.7.0)
+// - presses on the page/list scrollbar never dismiss (excludeScrollbar defaults to true)
+// - ['pointerdown'] with a primary-button filter; on touch devices synthetic mouse events are deduped
+function ScrollablePopoverExample() {
+  const [isOpen, setIsOpen] = useState(true)
+  const { ref } = useTouchOutside<HTMLDivElement>((_event, reason) => {
+    console.log('dismissed by', reason)
+    setIsOpen(false)
+  }, {
+    enabled: isOpen,
+    eventType: 'pointerdown',
+    detectEscapeKey: true,
+    ignoreEvents: (event) => 'button' in event && (event as PointerEvent).button !== 0
+  })
+
+  if (!isOpen) return <button onClick={() => setIsOpen(true)}>Open</button>
+  return (
+    <div ref={ref} style={{ maxHeight: 200, overflowY: 'auto' }}>
+      {Array.from({ length: 50 }, (_, i) => <div key={i}>Option {i + 1}</div>)}
+    </div>
+  )
+}
+
+export { ModalExample, DropdownExample, AdvancedExample, ScrollablePopoverExample }

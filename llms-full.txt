@@ -1,0 +1,772 @@
+# react-touch-outside
+
+> Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking, cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
+
+Version: 1.7.0
+License: MIT
+Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`)
+Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/index.d.ts` / `./dist/index.d.cts`)
+
+## Core Exports
+
+- `useTouchOutside<T extends HTMLElement = HTMLDivElement>(callback, options?) => { ref, isInside, isOutside }`
+  - `callback: (event: Event, reason: TouchOutsideReason) => void`
+- `useDismissableLayer<T extends HTMLElement = HTMLElement>(ref, onDismiss, options?) => { isTopLayer, depth }`
+  - Defaults: `stack: true`, `enableEscape: true`
+  - `onDismiss: (event: Event, reason: TouchOutsideReason) => void`
+- `TouchOutside` — declarative wrapper (`as="div"`, `onOutside`, `onInside`, `wrapperProps`, forwards `TouchOutsideRef`)
+- `TouchOutsideProvider` — required React Native root (`<TouchOutsideProvider as={View} style={{ flex: 1 }}>`)
+- `useTouchOutsideNative(callback, options?) => { ref, touchProps, isInside, isOutside }`
+- `TouchOutsideNative` — React Native wrapper (`as={View}` required on RN; defaults to `'div'` on web)
+- `createLayerStack() => LayerStack` / `defaultLayerStack` — isolated or shared LIFO layer stacks
+- `BRANCH_ATTRIBUTE` — `'data-touch-outside-branch'` (set value to `"false"` to opt a subtree out)
+- `TAP_MOVE_THRESHOLD_PX` — `10`
+- Types: `TouchOutsideReason`, `TouchOutsideCallback`, `TouchOutsideEventType`, `TouchOutsideOptions`, `UseTouchOutsideOptions`, `DismissableLayerReturn`, `TouchOutsideReturn`, `TouchOutsideHook`, `TouchOutsideNativeOptions`, `TouchOutsideNativeReturn`, `TouchOutsideProps`, `TouchOutsideRef`, `TouchOutsideNativeProps`, `LayerStack`, `LayerId`
+- Utilities: `isReactNative`, `isWeb`, `isDomNode`, `isDomElement`, `debounce`, `containsElement`, `isElementIgnored`, `isTargetIgnored`, `isScrollbarEvent`, `getDefaultEventType`
+
+## Dismiss Reasons (`TouchOutsideReason`)
+
+- `'pointer'` — web `pointerdown` | `mousedown` | `mouseup` | `click` | `touchstart` | `touchend` (including mobile tap `touchend`)
+- `'escape'` — `Escape` key press (ignores IME composition: `isComposing` or `keyCode === 229`)
+- `'focus'` — `focusin` moving outside element & branches (`detectFocusOutside: true`)
+- `'iframe'` — focus entering an external `<iframe>` via window `blur` (`detectIframe: true`)
+- `'native'` — React Native touch detected via `TouchOutsideProvider`
+
+## Options (`TouchOutsideOptions`)
+
+- `enabled?: boolean` (default `true`)
+- `eventType?: TouchOutsideEventType | TouchOutsideEventType[]` (default `'click'` web, `'touchstart'` native)
+- `capture?: boolean` (default `false`)
+- `stopPropagation?: boolean` (default `false`)
+- `onOutside?: (event: Event, reason: TouchOutsideReason) => void`
+- `onInside?: (event: Event) => void`
+- `debounceMs?: number` (default `0`, auto-cancelled on unmount / disable)
+- `ignoreRefs?: ReadonlyArray<RefObject<Element | null>>`
+- `branchRefs?: ReadonlyArray<RefObject<Element | null>>` — additional refs treated as part of the same logical layer
+- `additionalRefs?: ReadonlyArray<RefObject<Element | null>>` — alias for `branchRefs` (merged if both supplied)
+- `ignoreSelector?: string` — invalid selectors never throw (one dev warning); supports Text nodes & Shadow DOM
+- `excludeScrollbar?: boolean` (default `true`) — presses on the page or a scroll container scrollbar never dismiss (RTL-aware)
+- `ignoreEvents?: (event: Event) => boolean`
+- `detectFocusOutside?: boolean` (default `false`)
+- `detectIframe?: boolean` (default `false`)
+- `detectEscapeKey?: boolean` (default `false`)
+- `enableEscape?: boolean` (overrides `detectEscapeKey` when defined)
+- `stack?: boolean | LayerStack` (default `false`; `true` uses `defaultLayerStack`)
+
+## Recipes
+
+### Accessible Dialog with Focus-Outside, Escape, Branch Portal & Reason
+```tsx
+import { useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useTouchOutside, BRANCH_ATTRIBUTE, type TouchOutsideReason } from 'react-touch-outside';
+
+export function Dialog({ onClose }: { onClose: (reason: TouchOutsideReason) => void }) {
+  const submenuRef = useRef<HTMLDivElement | null>(null);
+  const { ref } = useTouchOutside<HTMLDivElement>((_event, reason) => onClose(reason), {
+    detectEscapeKey: true,
+    detectFocusOutside: true,
+    detectIframe: true,
+    branchRefs: [submenuRef]
+  });
+
+  return (
+    <>
+      <div ref={ref} role="dialog">Dialog content</div>
+      {createPortal(<div ref={submenuRef}>Portaled submenu (same layer)</div>, document.body)}
+      {createPortal(<div {...{ [BRANCH_ATTRIBUTE]: '' }}>Attribute branch</div>, document.body)}
+    </>
+  );
+}
+```
+
+### Nested Overlays (Modal -> Dropdown -> Tooltip)
+```tsx
+import { useRef } from 'react';
+import { useDismissableLayer } from 'react-touch-outside';
+
+const layerRef = useRef<HTMLDivElement | null>(null);
+const { isTopLayer, depth } = useDismissableLayer(layerRef, (_event, reason) => {
+  close(reason);
+});
+```
+
+### React Native
+```tsx
+import { View } from 'react-native';
+import { TouchOutsideProvider, useTouchOutsideNative } from 'react-touch-outside';
+
+// Once at root:
+// <TouchOutsideProvider as={View} style={{ flex: 1 }}><App /></TouchOutsideProvider>
+const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reason), {
+  eventType: 'touchend'
+});
+// <View ref={ref} {...touchProps}>...</View>
+```
+
+### Gotchas (choose the right option)
+- Trigger button toggles the overlay → add it to `ignoreRefs`, otherwise the trigger click counts as outside and re-opens.
+- Portaled submenu → `branchRefs: [portalRef]` or `data-touch-outside-branch` on the portal root.
+- Let a child widget consume `Escape` → `ignoreEvents: (e) => e.defaultPrevented`.
+- Ignore right/middle clicks with `pointerdown` → `ignoreEvents: (e) => (e as PointerEvent).button !== 0`.
+- Overlays in a stack → `enabled: open` (closed/unmounted layers are skipped anyway since 1.7.0).
+- More recipes & troubleshooting: `llms-full.txt` (also exported as `react-touch-outside/llms-full.txt`) and docs/GUIDE.md.
+
+## Notes & Invariants
+
+- `"use client";` is prepended at byte 0 of `dist/index.js` and `dist/index.cjs`.
+- SSR-safe: guards `window`, `document`, and `navigator`.
+- Touch-safe: synthetic `mousedown`/`mouseup`/`click` after a handled touch are deduplicated (also across a layer stack); targets detached from the document mid-dispatch are skipped.
+- Drag-out safe: pressing inside (or inside a branch / ignored element) and releasing outside never dismisses `'click'` or `'mouseup'`.
+- Stacked layers never call `stopImmediatePropagation()`; unrelated listeners keep firing unless `stopPropagation: true` is passed.
+- Public `.d.ts` / `.d.cts` contain zero Node-only types (`Buffer`, `NodeJS.*`) and zero `React.JSX` references.
+
+---
+
+# Full guide (docs/GUIDE.md, v1.7.0)
+
+# react-touch-outside — Full Guide
+
+Complete documentation for `useTouchOutside`, `useDismissableLayer`, `TouchOutside`, `createLayerStack`, `defaultLayerStack`, Shadow DOM support, mobile dedupe, debouncing, and React Native integration.
+
+- **[Live Interactive Demo →](https://ytahirkose.github.io/react-touch-outside/)**
+- **[NPM Package →](https://www.npmjs.com/package/react-touch-outside)**
+
+---
+
+## Hook vs Component
+
+### `useTouchOutside(callback, options?)`
+
+Ideal when you want full control over DOM elements and reactive state:
+
+```tsx
+import { useRef, useState } from 'react';
+import { useTouchOutside } from 'react-touch-outside';
+
+export function Dropdown() {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const { ref, isInside, isOutside } = useTouchOutside<HTMLDivElement>(
+    () => setOpen(false),
+    {
+      enabled: open,
+      detectEscapeKey: true,
+      ignoreRefs: [triggerRef],
+      ignoreSelector: '[data-outside-ignore]'
+    }
+  );
+
+  return (
+    <div>
+      <button ref={triggerRef} onClick={() => setOpen((v) => !v)}>
+        Toggle Menu
+      </button>
+      {open && (
+        <div ref={ref} className="menu">
+          <p>Inside: {String(isInside)} | Outside: {String(isOutside)}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+### `TouchOutside` Component
+
+Declarative wrapper supporting `as`, `className`, `style`, `wrapperProps`, and imperative `TouchOutsideRef`:
+
+```tsx
+import { useRef, useState } from 'react';
+import { TouchOutside, type TouchOutsideRef } from 'react-touch-outside';
+
+export function ProfileMenu() {
+  const [open, setOpen] = useState(true);
+  const wrapperRef = useRef<TouchOutsideRef>(null);
+
+  return (
+    <TouchOutside
+      ref={wrapperRef}
+      as="section"
+      enabled={open}
+      detectEscapeKey
+      onOutside={() => setOpen(false)}
+      onInside={() => console.log('Clicked inside menu')}
+      className="dropdown-wrapper"
+    >
+      <div>Profile Actions</div>
+    </TouchOutside>
+  );
+}
+```
+
+---
+
+## Full API & Options (`TouchOutsideOptions`)
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | `boolean` | `true` | Enable/disable all listeners (use `enabled: open` for overlays) |
+| `eventType` | `TouchOutsideEventType \| TouchOutsideEventType[]` | `'click'` (web) / `'touchstart'` (`*Native`) | `'pointerdown' \| 'mousedown' \| 'mouseup' \| 'click' \| 'touchstart' \| 'touchend'` |
+| `capture` | `boolean` | `false` | Listen during the DOM capture phase |
+| `stopPropagation` | `boolean` | `false` | Call `event.stopPropagation()` on outside hits |
+| `onOutside` | `(event: Event, reason: TouchOutsideReason) => void` | — | Extra outside callback (alongside the hook `callback`) |
+| `onInside` | `(event: Event) => void` | — | Callback fired when an interaction lands inside |
+| `debounceMs` | `number` | `0` | Debounce outside callbacks in `ms` (auto-cancelled on unmount) |
+| `ignoreRefs` | `ReadonlyArray<RefObject<Element \| null>>` | — | External trigger/portal refs excluded from outside detection (SVG refs OK) |
+| `branchRefs` / `additionalRefs` | `ReadonlyArray<RefObject<Element \| null>>` | — | Portaled regions treated as part of the same layer |
+| `ignoreSelector` | `string` | — | CSS selector (e.g. `'[data-outside-ignore]'`); invalid selectors are ignored with a dev warning |
+| `ignoreEvents` | `(event: Event) => boolean` | — | Predicate to skip specific events |
+| `excludeScrollbar` | `boolean` | `true` | Ignore presses on the page scrollbar or a scroll container's scrollbar (RTL-aware) |
+| `detectFocusOutside` | `boolean` | `false` | Dismiss when focus moves outside the element and its branches (`focusin`) |
+| `detectIframe` | `boolean` | `false` | Detect focus moving into external `<iframe>`s (checked one tick after window `blur`) |
+| `detectEscapeKey` | `boolean` | `false` | Trigger the outside callback when pressing `Escape` (IME-safe) |
+| `enableEscape` | `boolean` | — | Alias for `detectEscapeKey` (overrides when provided) |
+| `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`) |
+
+--- | --- | --- | --- |
+| `enabled` | `boolean` | `true` | Enable/disable event & keyboard listeners |
+| `eventType` | `TouchOutsideEventType \| TouchOutsideEventType[]` | `'click'` (web) / `'touchstart'` (`*Native`) | `'pointerdown' \| 'mousedown' \| 'mouseup' \| 'click' \| 'touchstart' \| 'touchend'` |
+| `capture` | `boolean` | `false` | Listen during the DOM capture phase |
+| `stopPropagation` | `boolean` | `false` | Call `event.stopPropagation()` on outside hits |
+| `onOutside` | `(event: Event) => void` | — | Extra outside callback (alongside hook `callback`) |
+| `onInside` | `(event: Event) => void` | — | Callback fired when interaction lands inside |
+| `debounceMs` | `number` | `0` | Debounce outside callbacks in `ms` (auto-cancelled on unmount) |
+| `ignoreRefs` | `Array<RefObject<HTMLElement \| null>>` | — | External trigger/portal refs excluded from outside detection |
+| `ignoreSelector` | `string` | — | CSS selector (e.g. `'[data-outside-ignore]'`) excluded safely (web only) |
+| `ignoreEvents` | `(event: Event) => boolean` | — | Predicate to skip specific events |
+| `detectIframe` | `boolean` | `false` | Detect focus moving into external `<iframe>`s (checked one tick after window `blur`) |
+| `detectEscapeKey` | `boolean` | `false` | Trigger outside callback when pressing `Escape` |
+| `enableEscape` | `boolean` | — | Ergonomic alias for `detectEscapeKey` (overrides when provided) |
+| `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`) |
+
+---
+
+## Nested Layer Stack & `useDismissableLayer`
+
+For nested overlays such as **Modal -> Dropdown -> Tooltip**, pass `stack: true` (or a custom `createLayerStack()`) or use the `useDismissableLayer` convenience hook (which defaults `stack: true` and `enableEscape: true`):
+
+```tsx
+import { useRef, useState } from 'react';
+import { useDismissableLayer } from 'react-touch-outside';
+
+export function ModalWithDropdown() {
+  const [modalOpen, setModalOpen] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const modalRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const modalLayer = useDismissableLayer(modalRef, () => setModalOpen(false), {
+    enabled: modalOpen
+  });
+  const menuLayer = useDismissableLayer(menuRef, () => setMenuOpen(false), {
+    enabled: menuOpen
+  });
+
+  return (
+    modalOpen && (
+      <div ref={modalRef}>
+        <span>Modal Depth: {modalLayer.depth} (top: {String(modalLayer.isTopLayer)})</span>
+        <button onClick={() => setMenuOpen(true)}>Open Menu</button>
+        {menuOpen && (
+          <div ref={menuRef}>
+            Dropdown Depth: {menuLayer.depth} (top: {String(menuLayer.isTopLayer)})
+          </div>
+        )}
+      </div>
+    )
+  );
+}
+```
+
+> **Dormant layers:** a stacked hook that is enabled but whose element is not mounted (for
+> example an always-enabled hook whose popover is closed) is skipped when deciding the top layer,
+> so it never blocks its parent (since 1.7.0). Passing `enabled: open` is still recommended.
+
+### `LayerStack` API (`createLayerStack()` / `defaultLayerStack`)
+
+- `push(id: symbol | string): number` — Pushes or promotes `id` and returns 1-based depth.
+- `remove(id: symbol | string): void` — Removes `id` and shifts remaining depths cleanly.
+- `isTop(id: symbol | string): boolean` — Returns `true` only if `id` is currently topmost.
+- `getDepth(id: symbol | string): number` — Returns 1-based depth (`0` if not stacked).
+- `size(): number` — Current active layer count.
+- `subscribe?(listener: () => void): () => void` — Subscribe to stack push/remove changes.
+
+---
+
+## Mobile Deduplication & Performance
+
+- **Mobile taps in `'click'` mode:** When `'click'` is requested (without explicit `'touchstart'`/`'touchend'`), `useTouchOutside` also tracks touches passively: `touchstart` only records the start point and the interaction is evaluated on `touchend` if the finger moved less than `TAP_MOVE_THRESHOLD_PX` (10px) and the touch was not cancelled or multi-finger. A touch that starts a scroll outside therefore no longer dismisses. The synthetic `'click'` that follows a handled tap within `500ms` is ignored, so handlers fire once (also on iOS, where `click` is not fired on non-interactive elements).
+- **Compatibility mouse events:** after a handled touch, the `mousedown` / `mouseup` / `click` that mobile browsers synthesize are swallowed once each (same inside/outside side, within `500ms`), so the classic `eventType: ['mousedown', 'touchstart']` fires once per tap (since 1.7.0). This also applies across a layer stack, so the synthetic event cannot dismiss the next layer.
+- **Scrollbars:** presses on a scrollbar never count as outside (`excludeScrollbar`, default `true`). Only relevant for `pointerdown` / `mousedown` / `mouseup` / `click`.
+- **Detached targets:** if the event target was removed from the document while the event was dispatched (e.g. a portaled submenu item that unmounts itself), it is skipped instead of being reported as outside.
+- **Explicit `'touchstart'`:** Passing `eventType: 'touchstart'` (or `['click', 'touchstart']`) keeps the immediate dismiss-on-touch-start behaviour.
+- **Layer stack & other listeners:** With `stack`, only the top layer handles an outside event (tracked per event), but the event is **not** stopped — other `window`/`document` listeners still receive it. Use `stopPropagation: true` if you want to stop it.
+- **Zero Listener Churn:** Inline `callback`, `onOutside`, `onInside`, `ignoreRefs`, `ignoreSelector`, and `ignoreEvents` are stored in refs so `window` listeners are never torn down and re-attached across re-renders.
+- **Debouncing:** Passing `debounceMs` debounces outside events and automatically calls `.cancel()` on unmount or when `enabled` changes.
+
+---
+
+## Shadow DOM & Portals
+
+`containsElement` and `isTargetIgnored` inspect `event.composedPath()` before falling back to `element.contains(target)`. Clicks inside open Shadow Roots nested within the monitored element (or inside ignored selectors across Shadow boundaries) are accurately recognized.
+
+For floating portals (tooltips, datepickers, snackbars) mounted under `document.body`, pass their ref via `ignoreRefs` or tag them with `ignoreSelector="[data-outside-ignore]"`.
+
+---
+
+## Recipes
+
+### Only dismiss on some reasons
+
+```tsx
+useTouchOutside((_event, reason) => {
+  if (reason === 'escape' || reason === 'pointer') close();
+}, { detectEscapeKey: true, detectFocusOutside: true });
+```
+
+### Let a child handle `Escape` first
+
+```tsx
+// An inner combobox calls event.preventDefault() on Escape to clear itself instead.
+useDismissableLayer(ref, close, { ignoreEvents: (event) => event.defaultPrevented });
+```
+
+### Ignore right/middle clicks with `pointerdown`
+
+```tsx
+useTouchOutside(close, {
+  eventType: 'pointerdown',
+  ignoreEvents: (event) => 'button' in event && (event as PointerEvent).button !== 0
+});
+```
+
+### Keep an AI chat / command palette open while a response streams
+
+```tsx
+const { ref } = useTouchOutside(() => setOpen(false), {
+  enabled: open && !isStreaming, // don't lose the panel mid-generation
+  detectEscapeKey: true,
+  ignoreSelector: '[data-toast], [data-outside-ignore]' // toasts and copy buttons outside the panel
+});
+```
+
+### Floating UI / custom positioning refs
+
+```tsx
+const { refs } = useFloating();
+useDismissableLayer(refs.floating, close, { enabled: open, ignoreRefs: [refs.domReference] });
+```
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+| --- | --- |
+| Closes immediately when the trigger button is clicked | The trigger is outside the layer: add it to `ignoreRefs`, or toggle with `setOpen((v) => !v)` only from the trigger. |
+| Portaled submenu click closes the parent menu | Add the portal ref to `branchRefs`, or put `data-touch-outside-branch` on the portal root. |
+| Parent overlay ignores outside clicks while a child is open | Both use `stack`; only the top layer dismisses. Close the child first, or give the child `enabled: open`. |
+| Fires twice on mobile | Use the default `'click'` mode, or upgrade to ≥1.7.0 for `['mousedown', 'touchstart']`. |
+| Nothing happens on React Native | Render `<TouchOutsideProvider as={View}>` at the root and spread `touchProps` (a dev warning is logged). |
+
+---
+
+## React Native Usage
+
+React Native has no `document`/`window` event API, so the DOM listeners used on the web can't
+see touches. Outside detection on native works through a root provider:
+
+1. Wrap your app (or screen) **once** in `<TouchOutsideProvider as={View}>`. It renders that
+   `View` and observes every touch via `onTouchStartCapture` / `onTouchEndCapture` (it never
+   becomes the responder, so children keep working normally).
+2. Use `TouchOutsideNative as={View}` or `useTouchOutsideNative` and spread the returned
+   `touchProps` on the monitored view. Touches that start inside it are marked as inside;
+   every other touch is reported as outside.
+
+```tsx
+import { View, Text } from 'react-native';
+import {
+  TouchOutsideProvider,
+  TouchOutsideNative,
+  useTouchOutsideNative
+} from 'react-touch-outside';
+
+export function App() {
+  return (
+    <TouchOutsideProvider as={View} style={{ flex: 1 }}>
+      <MobilePopover onClose={() => {}} />
+    </TouchOutsideProvider>
+  );
+}
+
+export function MobilePopover({ onClose }: { onClose: () => void }) {
+  const { ref, touchProps, isOutside } = useTouchOutsideNative(() => onClose(), {
+    eventType: 'touchend' // tap semantics; 'touchstart' (default) dismisses immediately
+  });
+
+  return (
+    <View ref={ref} {...touchProps}>
+      <Text>Tap outside to close ({String(isOutside)})</Text>
+    </View>
+  );
+}
+
+// Component form — `as` is required on native:
+<TouchOutsideNative as={View} onOutside={onClose} stack>
+  <Text>Menu</Text>
+</TouchOutsideNative>;
+```
+
+Notes:
+
+- `eventType: 'touchstart'` (default) fires as soon as a finger touches outside;
+  `'touchend'` (or `'click'`) fires on tap release only when the touch moved less than
+  `tapMoveThreshold` (10pt by default, configurable on the provider).
+- Supported on native: `enabled`, `eventType`, `onOutside`, `onInside`, `debounceMs`,
+  `ignoreEvents`, `stack` (nested `TouchOutsideNative` layers are ordered parent → child).
+  DOM-only options (`ignoreRefs`, `ignoreSelector`, `capture`, `stopPropagation`,
+  `detectEscapeKey`, `detectIframe`) have no effect on native.
+- Without a provider (or without `as` on `TouchOutsideNative`) nothing is detected and a
+  development warning is logged.
+- On the web (including react-native-web) `TouchOutsideNative` renders `as` (default `'div'`)
+  and `useTouchOutsideNative` behaves like `useTouchOutside` with `eventType: 'touchstart'`
+  unless you pass another `eventType`.
+
+---
+
+## SSR & Bundle Size
+
+- **SSR Safe:** Guards `window`, `document`, and `navigator` cleanly (`renderToString` works without side effects).
+- **RSC Compatible:** Built bundles carry the `"use client";` directive.
+- **Bundle Size:** ~6.5 KB gzipped ESM (~18.6 KB minified, whole package incl. React Native provider) — tree-shakeable (`sideEffects: false`), 0 dependencies.
+- **React:** `>=16.8` (hooks). The build uses `React.createElement` only (no `react/jsx-runtime`), and public types avoid `React.JSX`, so older `@types/react` work too.
+
+---
+
+# Public TypeScript declarations (dist/index.d.ts, v1.7.0)
+
+```ts
+import React, { RefObject } from 'react';
+
+/** Identifier of a layer inside a {@link LayerStack}. Hooks use unique symbols internally. */
+type LayerId = symbol | string;
+/**
+ * LIFO stack used to decide which nested overlay handles an outside click / `Escape`.
+ * Create isolated stacks with {@link createLayerStack}; you can also push your own ids to make
+ * non-library overlays block the layers below them.
+ */
+interface LayerStack {
+    /** Push `id` on top (moving it if already present). Returns the new size. */
+    push(id: LayerId): number;
+    /** Remove `id` wherever it is. No-op when absent. */
+    remove(id: LayerId): void;
+    /** Whether `id` is the topmost entry. */
+    isTop(id: LayerId): boolean;
+    /** 1-based position of `id` (0 when absent). */
+    getDepth(id: LayerId): number;
+    /** Number of registered layers. */
+    size(): number;
+    /** Subscribe to push/remove changes. Returns an unsubscribe function. */
+    subscribe?(listener: () => void): () => void;
+}
+/**
+ * Creates an isolated LIFO layer stack for coordinating nested modals, dropdowns, popovers, and tooltips.
+ *
+ * @example
+ * ```tsx
+ * const editorStack = createLayerStack();
+ * useTouchOutside(close, { stack: editorStack }); // independent of defaultLayerStack
+ * ```
+ */
+declare function createLayerStack(): LayerStack;
+/**
+ * Shared global layer stack used when `stack: true` is passed to `useTouchOutside`,
+ * `TouchOutside`, or `useDismissableLayer`.
+ */
+declare const defaultLayerStack: LayerStack;
+
+/** DOM event(s) that count as an outside interaction (`'click'` is the web default). */
+type TouchOutsideEventType = 'pointerdown' | 'mousedown' | 'mouseup' | 'click' | 'touchstart' | 'touchend';
+/**
+ * Reason explaining what triggered an outside/dismiss callback.
+ *
+ * - `'pointer'`: web pointer, mouse, touch, or click event outside the layer
+ * - `'escape'`: `Escape` key press (when `detectEscapeKey` / `enableEscape` is enabled)
+ * - `'focus'`: focus moved outside the layer via `focusin` (when `detectFocusOutside` is enabled)
+ * - `'iframe'`: focus moved into an external `<iframe>` via window `blur` (when `detectIframe` is enabled)
+ * - `'native'`: touch event detected via React Native `TouchOutsideProvider`
+ */
+type TouchOutsideReason = 'pointer' | 'escape' | 'focus' | 'iframe' | 'native';
+/** Callback invoked when an outside interaction or dismiss trigger is detected. */
+type TouchOutsideCallback = (event: Event, reason: TouchOutsideReason) => void;
+/** Options shared by `useTouchOutside`, `useDismissableLayer` and the `TouchOutside` component. */
+interface TouchOutsideOptions {
+    /** Whether detection is active (default: `true`). Use `enabled: open` for overlays. */
+    enabled?: boolean;
+    /** Event type(s) to listen for ('click' on web, 'touchstart' on React Native by default) */
+    eventType?: TouchOutsideEventType | TouchOutsideEventType[];
+    /** Whether to capture events during the capture phase */
+    capture?: boolean;
+    /** Whether to stop propagation when outside is detected */
+    stopPropagation?: boolean;
+    /** Optional extra callback for outside interactions */
+    onOutside?: (event: Event, reason: TouchOutsideReason) => void;
+    /** Optional callback for inside interactions */
+    onInside?: (event: Event) => void;
+    /** Debounce delay in milliseconds */
+    debounceMs?: number;
+    /** Element refs to treat as inside / ignore when interacted with (any `Element`, incl. SVG) */
+    ignoreRefs?: ReadonlyArray<RefObject<Element | null>>;
+    /**
+     * Additional element refs treated as part of the same logical layer (for example,
+     * portaled submenus, popovers, toolbars, or multi-region panels).
+     */
+    branchRefs?: ReadonlyArray<RefObject<Element | null>>;
+    /**
+     * Alias for `branchRefs`. When both are provided, refs from both arrays are treated as inside.
+     */
+    additionalRefs?: ReadonlyArray<RefObject<Element | null>>;
+    /** CSS selector for elements that should be ignored on outside interactions */
+    ignoreSelector?: string;
+    /** Optional predicate to ignore specific events from triggering outside callbacks */
+    ignoreEvents?: (event: Event) => boolean;
+    /** Detect clicks/focus moving into external <iframe> elements via window blur (default: false) */
+    detectIframe?: boolean;
+    /** Detect keyboard or programmatic focus moving outside the layer and its branches via `focusin` (default: false) */
+    detectFocusOutside?: boolean;
+    /** Trigger the outside callback when the Escape key is pressed (default: false) */
+    detectEscapeKey?: boolean;
+    /** Ergonomic alias for `detectEscapeKey` (overrides `detectEscapeKey` when provided) */
+    enableEscape?: boolean;
+    /**
+     * Ignore mouse/pointer presses on a scrollbar (the page scrollbar or a nested scroll container's,
+     * RTL-aware) so dragging a scrollbar never dismisses the layer (default: `true`).
+     * Only affects `pointerdown` / `mousedown` / `mouseup` / `click`.
+     */
+    excludeScrollbar?: boolean;
+    /** Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`, or pass a custom `LayerStack`) */
+    stack?: boolean | LayerStack;
+}
+/** Alias of {@link TouchOutsideOptions}. */
+type UseTouchOutsideOptions = TouchOutsideOptions;
+/** Return value of `useDismissableLayer`. */
+interface DismissableLayerReturn {
+    /** Whether this layer is currently the topmost active layer in its stack */
+    isTopLayer: boolean;
+    /** 1-based depth in the layer stack (0 when inactive/unstacked) */
+    depth: number;
+}
+/** Return value of `useTouchOutside`. */
+interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
+    /** Ref to attach to the element you want to monitor */
+    ref: RefObject<T | null>;
+    /** Whether the last interaction was inside the element */
+    isInside: boolean;
+    /** Whether the last interaction was outside the element */
+    isOutside: boolean;
+}
+/** Call signature of `useTouchOutside` (useful for wrappers and mocks). */
+interface TouchOutsideHook {
+    <T extends HTMLElement = HTMLDivElement>(callback: (event: Event, reason: TouchOutsideReason) => void, options?: TouchOutsideOptions): TouchOutsideReturn<T>;
+}
+/** Options for `useTouchOutsideNative` / `TouchOutsideNative` (default `eventType: 'touchstart'`). */
+interface TouchOutsideNativeOptions extends Omit<TouchOutsideOptions, 'eventType'> {
+    /** The event type to listen for on React Native */
+    eventType?: 'touchstart' | 'touchend';
+}
+/** Return value of `useTouchOutsideNative`. */
+interface TouchOutsideNativeReturn extends Omit<TouchOutsideReturn<any>, 'ref'> {
+    /** Ref to attach to the React Native element you want to monitor */
+    ref: RefObject<any>;
+    /** Spread onto the monitored React Native view; marks touches that start inside it */
+    touchProps: {
+        onTouchStartCapture: (event: any) => void;
+    };
+}
+/** Props of the `TouchOutside` component (all {@link TouchOutsideOptions} plus rendering props). */
+interface TouchOutsideProps extends TouchOutsideOptions {
+    /** Children to render */
+    children: React.ReactNode;
+    /** CSS class name */
+    className?: string;
+    /** Inline styles */
+    style?: React.CSSProperties;
+    /** Element type or component to render as (default: 'div') */
+    as?: React.ElementType;
+    /** Additional props to pass to the wrapper element */
+    wrapperProps?: Record<string, any>;
+}
+/** Imperative handle exposed by `TouchOutside` / `TouchOutsideNative` refs. */
+interface TouchOutsideRef {
+    /** The underlying element ref */
+    element: HTMLElement | null;
+    /** Whether the last interaction was inside */
+    isInside: boolean;
+    /** Whether the last interaction was outside */
+    isOutside: boolean;
+}
+/** Props of the `TouchOutsideNative` component. */
+interface TouchOutsideNativeProps extends Omit<TouchOutsideProps, 'as' | 'className' | 'style'> {
+    /** React Native style object */
+    style?: any;
+    /**
+     * Host component to render as. Required on React Native (pass `View` from 'react-native');
+     * defaults to 'div' on the web.
+     */
+    as?: React.ElementType;
+}
+
+/** Max finger travel (px) between touchstart and touchend for a touch to count as a tap. */
+declare const TAP_MOVE_THRESHOLD_PX = 10;
+/**
+ * Detects interactions outside an element: clicks/taps, and optionally `Escape`, focus leaving
+ * (`detectFocusOutside`) and focus entering an external `<iframe>` (`detectIframe`).
+ *
+ * Attach the returned `ref` to the element to monitor. The callback receives the DOM event and a
+ * {@link TouchOutsideReason}. Callbacks and option values are read from refs, so inline functions
+ * and arrays never re-attach listeners. Web only: on React Native use `useTouchOutsideNative`.
+ *
+ * @param callback - Called with `(event, reason)` for every outside interaction.
+ * @param options - See {@link TouchOutsideOptions}; everything is optional.
+ * @returns `{ ref, isInside, isOutside }`.
+ *
+ * @example
+ * ```tsx
+ * function Menu({ onClose }: { onClose: () => void }) {
+ *   const { ref } = useTouchOutside<HTMLUListElement>(() => onClose(), { detectEscapeKey: true });
+ *   return <ul ref={ref}>…</ul>;
+ * }
+ * ```
+ */
+declare function useTouchOutside<T extends HTMLElement = HTMLDivElement>(callback: (event: Event, reason: TouchOutsideReason) => void, options?: TouchOutsideOptions): TouchOutsideReturn<T>;
+/**
+ * Stack-aware dismissal for overlays you already hold a ref to (modals, dropdowns, popovers,
+ * tooltips). Defaults to `stack: true` (shared {@link defaultLayerStack}) and `enableEscape: true`,
+ * so only the topmost open layer is dismissed per outside click or `Escape` press.
+ *
+ * Pass `enabled: open` (or render the hook only while open) so closed overlays leave the stack.
+ *
+ * @param ref - Ref to the overlay element (works with refs from Floating UI, forwardRef, etc.).
+ * @param onDismiss - Called with `(event, reason)`.
+ * @param options - Same as {@link TouchOutsideOptions}.
+ * @returns `{ isTopLayer, depth }` (re-rendered when the stack changes).
+ *
+ * @example
+ * ```tsx
+ * const panelRef = useRef<HTMLDivElement>(null);
+ * const { isTopLayer } = useDismissableLayer(panelRef, (_e, reason) => close(reason), { enabled: open });
+ * ```
+ */
+declare function useDismissableLayer<T extends HTMLElement = HTMLElement>(ref: RefObject<T | null>, onDismiss: (event: Event, reason: TouchOutsideReason) => void, options?: UseTouchOutsideOptions): DismissableLayerReturn;
+
+interface TouchOutsideProviderProps {
+    children?: React.ReactNode;
+    /**
+     * Host component to render as the touch-observing root. On React Native pass `View`
+     * (`import { View } from 'react-native'`). Defaults to `'div'` on the web.
+     */
+    as?: React.ElementType;
+    /** Style for the root view (e.g. `{ flex: 1 }` on React Native). */
+    style?: any;
+    /** Max movement (in points/px) between touch start and end for `touchend` taps (default 10). */
+    tapMoveThreshold?: number;
+    /** Extra props forwarded to the root view. */
+    wrapperProps?: Record<string, any>;
+}
+/**
+ * Root provider required for React Native outside-touch detection. Wrap your app (or the screen
+ * that contains popovers) once: `<TouchOutsideProvider as={View} style={{ flex: 1 }}>`.
+ */
+declare function TouchOutsideProvider({ children, as, style, tapMoveThreshold, wrapperProps }: TouchOutsideProviderProps): React.ReactElement;
+/**
+ * React Native flavour of `useTouchOutside`.
+ *
+ * - On React Native it requires a `<TouchOutsideProvider as={View}>` at the app root and
+ *   `{...touchProps}` spread on the monitored view (`ref` alone is not enough on native).
+ * - On the web (incl. react-native-web) it behaves like `useTouchOutside` with
+ *   `eventType: 'touchstart'` by default.
+ */
+declare function useTouchOutsideNative(callback: (event: any, reason: TouchOutsideReason) => void, options?: TouchOutsideNativeOptions | TouchOutsideOptions): TouchOutsideNativeReturn;
+
+/**
+ * Declarative wrapper around {@link useTouchOutside}: renders `as` (default `'div'`) and calls
+ * `onOutside(event, reason)` for outside interactions. Accepts every {@link TouchOutsideOptions}
+ * as a prop; the forwarded ref exposes `{ element, isInside, isOutside }`.
+ *
+ * @example
+ * ```tsx
+ * <TouchOutside onOutside={() => setOpen(false)} detectEscapeKey stack>
+ *   <Menu />
+ * </TouchOutside>
+ * ```
+ */
+declare const TouchOutside: React.ForwardRefExoticComponent<TouchOutsideProps & React.RefAttributes<TouchOutsideRef>>;
+/**
+ * React Native flavour of `TouchOutside`.
+ *
+ * On React Native it must be rendered inside a `<TouchOutsideProvider as={View}>` and given a host
+ * component via `as` (e.g. `as={View}`); without `as` it renders its children unwrapped, disables
+ * detection and logs a development warning. On the web it renders `as` (default `'div'`) and
+ * behaves like `TouchOutside` with `eventType: 'touchstart'` unless another `eventType` is given.
+ */
+declare const TouchOutsideNative: React.ForwardRefExoticComponent<TouchOutsideNativeProps & React.RefAttributes<TouchOutsideRef>>;
+
+/** `true` when running on React Native (`navigator.product === 'ReactNative'`). SSR-safe. */
+declare const isReactNative: () => boolean;
+/** `true` when a DOM `window` exists and the runtime is not React Native. SSR-safe. */
+declare const isWeb: () => boolean;
+interface DebouncedFunction<T extends (...args: any[]) => any> {
+    (...args: Parameters<T>): void;
+    cancel: () => void;
+}
+/**
+ * DOM attribute that marks an external/portaled element as a logical branch of an active layer
+ * (set to `"false"` to opt a subtree out).
+ */
+declare const BRANCH_ATTRIBUTE = "data-touch-outside-branch";
+/**
+ * Trailing-edge debounce with `cancel()`. Non-finite or negative waits are treated as `0`.
+ */
+declare function debounce<T extends (...args: any[]) => any>(func: T, wait: number): DebouncedFunction<T>;
+/**
+ * Cross-realm / iframe-safe DOM Node type guard
+ */
+declare function isDomNode(value: unknown): value is Node;
+/**
+ * Cross-realm / iframe-safe DOM Element type guard
+ */
+declare function isDomElement(value: unknown): value is Element;
+/**
+ * Whether `target` is `element` or inside it. Uses `event.composedPath()` when an event is given
+ * (open Shadow DOM, nodes removed mid-dispatch) and otherwise walks ShadowRoot hosts.
+ * Cross-realm safe (no `instanceof`).
+ */
+declare function containsElement(element: Element | null, target: EventTarget | null, event?: Event): boolean;
+/**
+ * Whether `target` is inside one of `ignoreRefs` or matches / is inside `ignoreSelector`
+ * (Shadow DOM aware). Invalid selectors never throw (a dev-only warning is logged once).
+ */
+declare function isElementIgnored(target: EventTarget | null, ignoreRefs?: ReadonlyArray<RefObject<Element | null>>, ignoreSelector?: string, event?: Event): boolean;
+/** Event flavour of {@link isElementIgnored} (uses `event.target` and `composedPath()`). */
+declare function isTargetIgnored(event: Event, ignoreRefs?: ReadonlyArray<RefObject<Element | null>>, ignoreSelector?: string): boolean;
+/**
+ * Returns `true` when a mouse/pointer event was pressed on the scrollbar of its target element
+ * (the page scrollbar targets `<html>`; nested scroll containers target themselves). RTL-aware.
+ * Used by the `excludeScrollbar` option so dragging a scrollbar never dismisses a layer.
+ *
+ * @example
+ * ```ts
+ * window.addEventListener('pointerdown', (e) => {
+ *   if (isScrollbarEvent(e)) return; // user grabbed a scrollbar
+ * });
+ * ```
+ */
+declare function isScrollbarEvent(event: Event): boolean;
+/** Default `eventType`: `'touchstart'` on React Native, `'click'` everywhere else. */
+declare function getDefaultEventType(): 'click' | 'touchstart';
+
+export { BRANCH_ATTRIBUTE, type DismissableLayerReturn, type LayerId, type LayerStack, TAP_MOVE_THRESHOLD_PX, TouchOutside, type TouchOutsideCallback, type TouchOutsideEventType, type TouchOutsideHook, TouchOutsideNative, type TouchOutsideNativeOptions, type TouchOutsideNativeProps, type TouchOutsideNativeReturn, type TouchOutsideOptions, type TouchOutsideProps, TouchOutsideProvider, type TouchOutsideProviderProps, type TouchOutsideReason, type TouchOutsideRef, type TouchOutsideReturn, type UseTouchOutsideOptions, containsElement, createLayerStack, debounce, useTouchOutside as default, defaultLayerStack, getDefaultEventType, isDomElement, isDomNode, isElementIgnored, isReactNative, isScrollbarEvent, isTargetIgnored, isWeb, useDismissableLayer, useTouchOutside, useTouchOutsideNative };
+```

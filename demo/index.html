@@ -10,12 +10,12 @@
   <script type="importmap">
     {
       "imports": {
-        "react": "https://esm.sh/react@19.1.1",
-        "react/": "https://esm.sh/react@19.1.1/",
-        "react/jsx-runtime": "https://esm.sh/react@19.1.1/jsx-runtime",
-        "react-dom": "https://esm.sh/react-dom@19.1.1",
-        "react-dom/": "https://esm.sh/react-dom@19.1.1/",
-        "react-dom/client": "https://esm.sh/react-dom@19.1.1/client"
+        "react": "https://esm.sh/react@19.3.1",
+        "react/": "https://esm.sh/react@19.3.1/",
+        "react/jsx-runtime": "https://esm.sh/react@19.3.1/jsx-runtime",
+        "react-dom": "https://esm.sh/react-dom@19.3.1",
+        "react-dom/": "https://esm.sh/react-dom@19.3.1/",
+        "react-dom/client": "https://esm.sh/react-dom@19.3.1/client"
       }
     }
   </script>
@@ -413,8 +413,8 @@
       <div>
         <div class="brand-row">
           <h1>react-touch-outside</h1>
-          <span class="pill accent">v1.7.0</span>
-          <span class="pill info">~6.5 KB gzipped · 0 deps</span>
+          <span class="pill accent">v1.8.0</span>
+          <span class="pill info">~7.8 KB gzipped · 0 deps</span>
           <span class="pill" id="runtime-badge">Initializing...</span>
         </div>
         <p class="subtitle">
@@ -459,7 +459,7 @@
       return `const { ref, isInside, isOutside } = useTouchOutside(\n  (event) => setOpen(false),\n  {\n    ${opts.join(',\n    ')}\n  }\n);\n\n// Or coordinate nested Modal -> Dropdown -> Tooltip stacks:\nconst { isTopLayer, depth } = useDismissableLayer(tooltipRef, onClose);`;
     }
 
-    function mountReactApp(React, createRoot, Lib) {
+    function mountReactApp(React, createRoot, Lib, createPortal) {
       const { useTouchOutside, useDismissableLayer, createLayerStack } = Lib;
       const { useState, useRef, useEffect, useMemo, createElement: h } = React;
       runtimeBadge.textContent = 'Live React 19 + dist/index.js';
@@ -699,6 +699,75 @@
         );
       }
 
+      function DeleteRowCard({ addLog }) {
+        const [rows, setRows] = useState(['Invoice #1042', 'Invoice #1043', 'Invoice #1044']);
+        const [open, setOpen] = useState(true);
+        const triggerRef = useRef(null);
+        const { ref } = useTouchOutside(
+          (event, reason) => {
+            addLog('danger', `Delete-row demo: popover closed by outside ${event.type} (reason: ${reason})`);
+            setOpen(false);
+          },
+          { enabled: open, ignoreRefs: [triggerRef] }
+        );
+        return h('section', { className: 'card', 'data-outside-ignore': 'true' },
+          h('div', { className: 'card-title' },
+            h('span', null, 'Self-removing outside targets (v1.8.0)'),
+            h('button', { ref: triggerRef, className: 'btn', onClick: () => setOpen((v) => !v) }, open ? 'Close popover' : 'Open popover')
+          ),
+          h('p', { style: { fontSize: '0.84rem', color: 'var(--muted)', marginBottom: '10px' } },
+            'Open the popover, then press a "Delete" button: the button removes itself during the click, and the popover still closes because the press started outside.'
+          ),
+          open && h('div', { ref, className: 'monitored-card', style: { marginBottom: '10px' } }, h('strong', null, 'Popover')),
+          rows.map((row) => h('div', { key: row, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', fontSize: '0.84rem' } },
+            h('span', null, row),
+            h('button', { className: 'btn', onClick: () => setRows((all) => all.filter((r) => r !== row)) }, 'Delete')
+          )),
+          rows.length === 0 && h('button', { className: 'btn', onClick: () => setRows(['Invoice #1042', 'Invoice #1043', 'Invoice #1044']) }, 'Restore rows')
+        );
+      }
+
+      const portalStack = createLayerStack();
+
+      function PortaledChild({ addLog }) {
+        const { ref } = useTouchOutside(
+          () => addLog('warn', 'Portal demo: child (portaled) layer dismissed'),
+          { stack: portalStack, detectEscapeKey: true, ignoreSelector: '[data-portal-trigger]' }
+        );
+        return createPortal(
+          h('div', { ref, 'data-outside-ignore': 'true', className: 'monitored-card', style: { position: 'fixed', right: '24px', bottom: '24px', zIndex: 50, maxWidth: '220px' } },
+            h('strong', null, 'Portaled child'),
+            h('p', { style: { fontSize: '0.8rem', color: 'var(--muted)' } }, 'Rendered into document.body. Click here: the parent stays open.')
+          ),
+          document.body
+        );
+      }
+
+      function PortaledParent({ addLog, onClose }) {
+        const { ref } = useTouchOutside(
+          () => { addLog('danger', 'Portal demo: parent layer dismissed'); onClose(); },
+          { stack: portalStack, detectEscapeKey: true, ignoreSelector: '[data-portal-trigger]' }
+        );
+        return h('div', { ref, className: 'monitored-card' },
+          h('strong', null, 'Parent layer'),
+          h(PortaledChild, { addLog })
+        );
+      }
+
+      function PortalOrderCard({ addLog }) {
+        const [open, setOpen] = useState(false);
+        return h('section', { className: 'card', 'data-outside-ignore': 'true' },
+          h('div', { className: 'card-title' },
+            h('span', null, 'Parent + portaled child opened together (v1.8.0)'),
+            h('button', { className: 'btn', 'data-portal-trigger': '', onClick: () => setOpen((v) => !v) }, open ? 'Close both' : 'Open both')
+          ),
+          h('p', { style: { fontSize: '0.84rem', color: 'var(--muted)', marginBottom: '10px' } },
+            'Both layers mount in the same commit. The portaled child is stacked above its parent (render order), so Escape or an outside click dismisses the child first and clicks inside the child never close the parent.'
+          ),
+          open && h(PortaledParent, { addLog, onClose: () => setOpen(false) })
+        );
+      }
+
       function Playground() {
         const [isOpen, setIsOpen] = useState(true);
         const [enabled, setEnabled] = useState(true);
@@ -855,6 +924,8 @@
               h(NestedLayerStackCard, { addLog }),
 
               h(ScrollbarCard, { addLog }),
+              h(DeleteRowCard, { addLog }),
+              h(PortalOrderCard, { addLog }),
 
               h('section', { className: 'card' },
                 h('div', { className: 'card-title' },
@@ -1114,12 +1185,14 @@
       mountFallbackApp();
     } else {
       try {
-        const [ReactMod, ReactDOMClient, Lib] = await Promise.all([
+        const [ReactMod, ReactDOMMod, ReactDOMClient, Lib] = await Promise.all([
           import('react'),
+          import('react-dom'),
           import('react-dom/client'),
           import(distEntry)
         ]);
-        mountReactApp(ReactMod.default || ReactMod, ReactDOMClient.createRoot, Lib);
+        const ReactDOM = ReactDOMMod.default || ReactDOMMod;
+        mountReactApp(ReactMod.default || ReactMod, ReactDOMClient.createRoot, Lib, ReactDOM.createPortal);
       } catch {
         mountFallbackApp();
       }

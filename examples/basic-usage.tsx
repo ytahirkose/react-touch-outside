@@ -115,4 +115,20 @@ function ScrollablePopoverExample() {
   )
 }
 
-export { ModalExample, DropdownExample, AdvancedExample, ScrollablePopoverExample }
+// Example 5: SVG layer + a child widget that owns Escape (v1.8.0)
+// - any Element works as the monitored element (here an <svg> chart tooltip)
+// - only look at defaultPrevented for keydown: router links call preventDefault() on click
+function SvgTooltipExample({ onClose }: { onClose: () => void }) {
+  const { ref } = useTouchOutside<SVGSVGElement>(() => onClose(), {
+    detectEscapeKey: true,
+    ignoreEvents: (event) => event.type === 'keydown' && event.defaultPrevented
+  })
+  return (
+    <svg ref={ref} width={160} height={80} role="img" aria-label="Chart tooltip">
+      <rect width={160} height={80} rx={8} fill="#111827" />
+      <text x={12} y={44} fill="white">42 visits</text>
+    </svg>
+  )
+}
+
+export { ModalExample, DropdownExample, AdvancedExample, ScrollablePopoverExample, SvgTooltipExample }

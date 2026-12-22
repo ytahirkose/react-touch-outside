@@ -4,9 +4,9 @@
 
 | Version | Supported |
 | --- | --- |
-| `1.7.x` | Yes (active) |
-| `1.6.x` | Security fixes only |
-| `< 1.6.0` | No |
+| `1.8.x` | Yes (active) |
+| `1.7.x` | Security fixes only |
+| `< 1.7.0` | No |
 
 ## Reporting a Vulnerability
 
@@ -25,6 +25,7 @@ Please avoid posting sensitive vulnerability details in public issues until a fi
 
 - **Zero runtime dependencies:** `react-touch-outside` ships no third-party runtime dependencies, keeping supply-chain risk minimal.
 - **No network, storage, eval, or HTML injection:** The package never performs network requests, reads/writes storage or cookies, evaluates dynamic code, or injects HTML/DOM markup.
+- **Global state:** the only global is a non-enumerable, read-only `globalThis[Symbol.for('react-touch-outside.registry.v1')]` holding the shared layer stack and weak maps. Its shape is validated before use and it is never overwritten; it stores no user data beyond event/element references held in `WeakMap`/`WeakSet`.
 - **Safe selector handling:** `ignoreSelector` matching is wrapped in `try/catch` and guards against non-Element/cross-realm targets so invalid selectors cannot throw uncaught exceptions.
 - **Cross-realm & Shadow DOM safety:** DOM type checks use duck-typed `nodeType`/`nodeName` guards rather than `instanceof` assumptions, and ShadowRoot host walking tracks visited nodes to prevent infinite loops on cyclic mocks.
 - **Event & IME isolation:** Listeners respect `ownerDocument` / `ownerDocument.defaultView`, ignore `Escape` during IME composition, ignore capture-phase descendant `blur` events during `detectIframe`, ignore hidden-tab blur events, and never call `stopImmediatePropagation()`.

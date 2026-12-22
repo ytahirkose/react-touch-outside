@@ -11,15 +11,22 @@ Lightweight, zero-dependency React hook & component for detecting clicks, touche
 
 **[Live Demo →](https://ytahirkose.github.io/react-touch-outside/)** · **[Full Guide →](https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md)** · **[llms.txt →](https://github.com/ytahirkose/react-touch-outside/blob/main/llms.txt)**
 
+```tsx
+import { useTouchOutside } from 'react-touch-outside';
+
+const { ref } = useTouchOutside(() => setOpen(false), { enabled: open, detectEscapeKey: true });
+return open ? <div ref={ref}>Menu</div> : null;
+```
+
 ## Features
 
-- **Nested layer stack** — `useDismissableLayer` + `createLayerStack()` peel off Modal → Dropdown → Tooltip one layer at a time without starving unrelated window listeners
+- **Nested layer stack** — `useDismissableLayer` + `createLayerStack()` peel off Modal → Dropdown → Tooltip one layer at a time (in render order, portals included) without starving unrelated window listeners or other stacks
 - **Focus-outside detection** — `detectFocusOutside` catches keyboard/programmatic focus moving out via `focusin` across Shadow DOM and nested stacks
 - **Multi-ref & portal branches** — `branchRefs` (alias `additionalRefs`) and `data-touch-outside-branch` (`BRANCH_ATTRIBUTE`) treat portaled submenus, popovers, and multi-region panels as one logical layer
 - **Dismiss reason metadata** — Callbacks receive `(event, reason)` with `TouchOutsideReason` (`'pointer' | 'escape' | 'focus' | 'iframe' | 'native'`), 100% compatible with 0- and 1-arg handlers
 - **Drag-out & IME safety** — Pressing inside (or in a branch/ignored element) and releasing outside never dismisses `'click'`/`'mouseup'`; `Escape` ignores IME composition (`isComposing` / `keyCode === 229`)
 - **Mobile taps** — In `click` mode touches are evaluated as taps (`touchstart` → `touchend`, < 10px movement), so scrolling never dismisses, and the ghost `click` is suppressed; synthetic `mousedown`/`mouseup` after a touch are deduplicated too, so `['mousedown', 'touchstart']` fires once
-- **Scrollbar & detached-target safe** — Grabbing the page or a container scrollbar never dismisses (`excludeScrollbar`, RTL-aware), and targets that unmount mid-click are not misreported as outside
+- **Scrollbar & detached-target safe** — Grabbing the page or a container scrollbar never dismisses (`excludeScrollbar`, RTL-aware); a target that unmounts mid-click is classified by where the press started (an inside/branch item that closes itself never dismisses the layer, an outside "delete" button still does)
 - **Shadow DOM, cross-realm & iframes** — Uses `event.composedPath()` + ShadowRoot host walking, duck-typed DOM guards, and hardened `detectIframe` (ignores capture-phase descendant blurs & hidden tabs)
 - **Zero listener churn** — Inline callbacks, selectors, predicates, and ref arrays never re-bind `window` listeners (synced post-commit for React 19 Concurrent Mode safety)
 - **Hook + Component + React Native** — `useTouchOutside`, `useDismissableLayer`, `TouchOutside`; on React Native wrap the app in `<TouchOutsideProvider as={View}>` and use `TouchOutsideNative as={View}` / `useTouchOutsideNative` ([guide](https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md#react-native-usage))
@@ -37,7 +44,7 @@ Checked against each library's published source in December 2026. "—" means no
 | Focus-outside | ✅ | ✅ | `FloatingFocusManager` | — | — |
 | Portals / multiple regions | `branchRefs`, attribute | React tree + `Branch` | React tree | — | ref array |
 | Scrollbar presses ignored | ✅ (page + containers, RTL) | — | ✅ | — | — |
-| Detached-target guard | ✅ | — | — | ✅ | ✅ |
+| Detached-target guard | ✅ (by press origin) | — | — | ✅ | ✅ |
 | External `<iframe>` focus | ✅ `detectIframe` | — | — | — | — |
 | Mobile tap / scroll-safe | ✅ | `deferPointerDownOutside` | drag guard | pointerdown→click pairing | — |
 | Shadow DOM `composedPath` | ✅ (+ host walk) | — | not verified | ✅ (open roots) | — |
@@ -96,16 +103,17 @@ export function StackedModal({ onClose }: { onClose: (reason: TouchOutsideReason
 
 | Export / Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `useTouchOutside(cb, opts?)` | Hook | — | Returns `{ ref, isInside, isOutside }`; `cb(event, reason)` |
+| `useTouchOutside<T extends Element>(cb, opts?)` | Hook | — | Returns `{ ref, isInside, isOutside }`; `cb(event, reason)` (SVG elements OK) |
 | `useDismissableLayer(ref, cb, opts?)` | Hook | `stack: true, enableEscape: true` | Returns `{ isTopLayer, depth }`; `cb(event, reason)` |
 | `TouchOutside` / `TouchOutsideNative` | Component | `as="div"` / `as` required on RN | Declarative wrapper (`onOutside(event, reason)`, `stack`, `ref`) |
-| `TouchOutsideProvider` | Component | — | Required root for React Native (`as={View}`) |
+| `TouchOutsideProvider` | Component | `tapMoveThreshold: 10` | Required root for React Native (`as={View}`) |
 | `useTouchOutsideNative(cb, opts?)` | Hook | `eventType: 'touchstart'` | Returns `{ ref, touchProps, isInside, isOutside }`; `cb(event, reason)` |
-| `createLayerStack` / `defaultLayerStack` | `() => LayerStack` | — | LIFO overlay stack manager |
+| `createLayerStack` / `defaultLayerStack` | `() => LayerStack` | — | LIFO overlay stack manager (create stacks once, never inline in render) |
 | `BRANCH_ATTRIBUTE` | `'data-touch-outside-branch'` | — | Attribute marking portaled elements as part of the layer (`"false"` opts out) |
 | `TouchOutsideReason` | Union type | — | `'pointer' \| 'escape' \| 'focus' \| 'iframe' \| 'native'` |
 | `enabled` | `boolean` | `true` | Enable or pause outside detection |
 | `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays |
+| `tapMoveThreshold` | `number` | `10` | Max finger travel (px) for a touch to count as a tap in `'click'` mode |
 | `eventType` | `EventType \| EventType[]` | `'click'` | `'pointerdown' \| 'mousedown' \| 'mouseup' \| 'click' \| 'touchstart' \| 'touchend'` |
 | `branchRefs` / `additionalRefs` | `ReadonlyArray<RefObject<Element \| null>>` | — | External/portaled refs treated as part of the same logical layer |
 | `ignoreRefs` / `ignoreSelector` | `ReadonlyArray<RefObject<Element \| null>>` / `string` | — | External targets excluded from outside hits |
@@ -116,8 +124,21 @@ export function StackedModal({ onClose }: { onClose: (reason: TouchOutsideReason
 | `detectEscapeKey` / `enableEscape` | `boolean` | `false` | Trigger outside callback on `Escape` (IME-composition safe) |
 | `debounceMs` | `number` | `0` | Debounce delay (`ms`, cancelled on unmount) |
 | `capture` / `stopPropagation` | `boolean` | `false` | Capture phase & propagation control (stacked layers never stop propagation implicitly) |
+| `TAP_MOVE_THRESHOLD_PX` | `10` | — | Default tap travel |
+| Utilities | functions | — | `isScrollbarEvent`, `containsElement`, `isElementIgnored`, `isTargetIgnored`, `isDomNode`, `isDomElement`, `isReactNative`, `isWeb`, `debounce`, `getDefaultEventType` |
 
-Requires React `>=16.8`.
+Requires React `>=16.8` (CI smoke-tests 16.8, 17, 18 and 19) and works on Node `>=18` for SSR.
+
+## Migrating from other click-outside hooks
+
+| You used | Use |
+| --- | --- |
+| `usehooks-ts` `useOnClickOutside(ref, handler, 'mousedown')` | `const { ref } = useTouchOutside(handler, { eventType: 'mousedown' })` (or keep your ref: `useDismissableLayer(ref, handler, { stack: false, enableEscape: false })`) |
+| `react-use` / `ahooks` `useClickAway(ref, handler)` | `useTouchOutside(handler)` — default `'click'` is also scroll-safe on touch |
+| `@mantine/hooks` `useClickOutside(handler, events, nodes)` | `useTouchOutside(handler, { eventType: events, branchRefs: nodeRefs })` |
+| `react-onclickoutside` `excludeScrollbar` / `outsideClickIgnoreClass` | on by default (`excludeScrollbar: true`) / `ignoreSelector: '.ignore-react-onclickoutside'` |
+| Radix `onPointerDownOutside` / `onEscapeKeyDown` + `preventDefault()` | one callback with `reason`; skip cases with `ignoreEvents` |
+| Floating UI `useDismiss({ outsidePress })` | `useDismissableLayer(refs.floating, close, { enabled: open, ignoreRefs: [refs.domReference] })` |
 
 See the **[Full Guide](https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md)** for `LayerStack` recipes, `TouchOutside` props, React Native usage, Shadow DOM behavior, and debouncing.
 
@@ -130,6 +151,7 @@ Machine-readable documentation and coding-agent guidelines ship inside the npm p
 - [`AGENTS.md`](https://github.com/ytahirkose/react-touch-outside/blob/main/AGENTS.md) — repository conventions, commands, architecture, and invariants
 - [`skills/react-touch-outside/SKILL.md`](https://github.com/ytahirkose/react-touch-outside/blob/main/skills/react-touch-outside/SKILL.md) — practical agent skill guide with copy-ready patterns
 - [`SECURITY.md`](https://github.com/ytahirkose/react-touch-outside/blob/main/SECURITY.md) — supported versions, reporting policy, and security model
+- [`examples/ai-chat-panel.tsx`](https://github.com/ytahirkose/react-touch-outside/blob/main/examples/ai-chat-panel.tsx) — AI chat / command palette panel that stays open while streaming
 
 ```tsx
 // AI-generated overlay example: accessible popover with branch portal + dismiss telemetry

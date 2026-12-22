@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-22
+
+### Behaviour changes
+- **Outside clicks on elements that remove themselves dismiss again (restores pre-1.7 behaviour).** 1.7.0 skipped every click whose target was detached from the document. In browsers React commits a click handler's update before the `window` listener runs, so with the default `'click'` a genuine outside click on e.g. a "delete row" button never closed the layer. Detached targets are now classified by where the pointer/mouse press started: outside → dismissed; inside, or no tracked press (keyboard-activated click) → skipped as in 1.7.0. Drag-out (press inside, release outside) still never dismisses.
+- **Layers mounted in the same commit are stacked in render order.** A parent and a portaled child (or nested `useTouchOutsideNative` hooks) that open together used to put the parent on top, so a click inside the child or `Escape` closed the parent. Stack order now follows the render that enabled each layer (parents render before children); DOM / native nesting still wins as a tie-breaker. Layers opened in separate commits are unchanged (newest on top).
+- **Stacked focus-outside (`detectFocusOutside` + `stack`) is decided one microtask later**, after the current commit, so `autoFocus` inside a child layer that mounts in the same commit no longer closes its parent. The deferred check is skipped if the layer unmounted, was disabled or switched stacks. Unstacked layers stay synchronous.
+
+### Fixes
+- **Independent stacks starved each other:** the "already handled" marker was global, so with two `createLayerStack()` stacks (or a custom stack plus `stack: true`) only one layer in the whole app reacted to each outside event. It is now tracked per stack.
+- **Infinite render loop with an inline `createLayerStack()`** passed to `useDismissableLayer` ("Maximum update depth exceeded"). Stacked layers now re-render only when their own depth / top-layer state changes (fewer re-renders in general), and a one-time development warning explains how to create stacks.
+- **Page scrollbar heuristic ignored real clicks:** on a scrolled page with horizontal overflow, every click on the page background below the first viewport was treated as a scrollbar press. The page scrollbar (`<html>`) is now checked in viewport coordinates (`clientX` / `clientY`, RTL-aware).
+- **ESM/CJS dual-package hazard:** the ESM and CJS builds each had their own `defaultLayerStack`. Shared state now lives in a versioned, shape-checked `globalThis` registry (`Symbol.for('react-touch-outside.registry.v1')`); an incompatible value under that key is never overwritten.
+- **Performance:** `ignoreSelector` matching walked `closest()` from every node of `composedPath()` (O(depth²)); it is now one `matches()` per path node. In a headless-Chrome benchmark (1000 always-enabled instances, 30-level-deep target) an outside click with `ignoreSelector` went from 15.6 ms to 7.6 ms (4.4 ms without a selector).
+- **`detectIframe` + branches / `ignoreSelector`:** the focused `<iframe>` is not on the window `blur` event's path, so `data-touch-outside-branch` and `ignoreSelector` ancestors of the iframe were not honoured. They are now checked from the iframe itself.
+- **Build:** `dist/index.js` / `dist/index.cjs` ended with two `//# sourceMappingURL=` comments; now exactly one.
+- **Package hygiene:** `AGENTS.md` (shipped in the tarball) contained an absolute local path.
+
+### Features
+- **`tapMoveThreshold` option** (web, default `TAP_MOVE_THRESHOLD_PX` = `10`): how far a touch may move and still count as a tap in the default `'click'` mode (parity with `TouchOutsideProvider`).
+- **Any `Element` as the monitored element:** `useTouchOutside<T extends Element>`, `useDismissableLayer<T extends Element>` and `TouchOutsideReturn<T extends Element>` (was `HTMLElement`), so `useTouchOutside<SVGSVGElement>` type-checks. Widening only.
+- **Development warning** when `<TouchOutside as={Component}>` / `<TouchOutsideNative>` (web) cannot attach its ref because `Component` does not forward it.
+
+### Docs / AI
+- Fixed the "let a child handle `Escape`" recipe in GUIDE, `llms.txt` and `SKILL.md`: `ignoreEvents: (e) => e.defaultPrevented` also ignored outside clicks on router links (they call `preventDefault()`); use `(e) => e.type === 'keydown' && e.defaultPrevented`.
+- Removed a stale duplicate options table from GUIDE; documented stable stacks, ordering, the new options, the Escape recipe and a migration table from other click-outside hooks (README, GUIDE, `llms.txt`).
+- `SUMMARY.md` (outdated internal summary, not shipped) removed.
+
+### Tooling
+- CI: Node 18 dist smoke job (`engines` is `>=18`), React 16.8.0 / 17.0.2 smoke jobs (peer range `>=16.8`), `scripts/smoke-dist.cjs` (CJS/ESM parity, shared stack, SSR of every export), publint, attw, single-sourcemap check and an absolute-path check of the packed files.
+- `overrides.parse5 ^8.1.1` clears the dev-only jsdom advisory (GHSA-wp8c-jm64-5g84); `npm audit` reports 0 vulnerabilities.
+- Size: ~7.8 KB gzipped ESM (was ~6.5 KB), from the fixes above and the development warnings.
+
 ## [1.7.0] - 2026-12-21
 
 ### Fixes

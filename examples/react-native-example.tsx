@@ -54,6 +54,24 @@ function MobileModal() {
   )
 }
 
+// Nested layers: give both the same `stack` (true = shared default stack). A child layer that
+// opens together with its parent is stacked above it (render order, since 1.8.0), so an outside
+// tap closes the child first. Hooks and <TouchOutsideNative> can be mixed.
+function NestedSheet({ onClose }: { onClose: () => void }) {
+  const sheet = useTouchOutsideNative(() => onClose(), { stack: true, eventType: 'touchend' })
+  const [menuOpen, setMenuOpen] = useState(true)
+  return (
+    <View ref={sheet.ref} {...sheet.touchProps} style={styles.modal}>
+      <Text style={styles.title}>Sheet</Text>
+      {menuOpen && (
+        <TouchOutsideNative as={View} stack eventType="touchend" onOutside={() => setMenuOpen(false)}>
+          <Text style={styles.subtitle}>Menu (closes first)</Text>
+        </TouchOutsideNative>
+      )}
+    </View>
+  )
+}
+
 // Component API: pass the host component via `as={View}`.
 function MobileDropdown() {
   const [isOpen, setIsOpen] = useState(false)
@@ -194,4 +212,4 @@ const styles = StyleSheet.create({
   },
 })
 
-export { MobileModal, MobileDropdown }
+export { MobileModal, MobileDropdown, NestedSheet }

@@ -1,6 +1,6 @@
 ---
 name: react-touch-outside
-description: Use react-touch-outside (v1.7.0) to implement outside click/touch/focus/Escape/iframe dismissal, portaled branch regions, nested LIFO LayerStack overlays, Shadow DOM support, and React Native outside-touch detection with zero runtime dependencies.
+description: Use react-touch-outside (v1.8.0) to implement outside click/touch/focus/Escape/iframe dismissal, portaled branch regions, nested LIFO LayerStack overlays, Shadow DOM support, and React Native outside-touch detection with zero runtime dependencies.
 ---
 
 # react-touch-outside Skill
@@ -119,5 +119,8 @@ function Popover({ onClose }: { onClose: () => void }) {
 - **Scrollbars never dismiss** (`excludeScrollbar` defaults to `true`); pass `excludeScrollbar: false` to restore the old behaviour.
 - **`['mousedown', 'touchstart']` is safe on mobile** (≥1.7.0): synthetic mouse events after a touch are deduplicated. Prefer the default `'click'` mode anyway (scroll-safe taps).
 - **Prefer `enabled: open` for stacked overlays.** Since 1.7.0 an enabled layer whose element is unmounted no longer blocks its parent, but disabling closed layers keeps `depth` accurate.
-- **Let inner widgets keep `Escape`:** `ignoreEvents: (e) => e.defaultPrevented`.
+- **Let inner widgets keep `Escape`:** `ignoreEvents: (e) => e.type === 'keydown' && e.defaultPrevented` (a plain `e.defaultPrevented` check also ignores outside clicks on router links).
+- **Create stacks once:** `createLayerStack()` at module scope or in `useState(() => createLayerStack())`, never inline in render. Separate stacks are independent.
+- **SVG layers:** `useTouchOutside<SVGSVGElement>(close)` works (any `Element`).
+- **`as={Component}` must forward its ref** to a DOM element, otherwise `TouchOutside` cannot detect anything (dev warning).
 - **Dismiss reason checking:** `'pointer' | 'escape' | 'focus' | 'iframe' | 'native'` is passed as the 2nd argument to `callback`, `onOutside`, and `onDismiss` (0- and 1-arg handlers remain fully compatible).

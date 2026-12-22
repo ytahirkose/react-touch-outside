@@ -16,12 +16,16 @@ Run from the package root (the repository root):
 
 - `src/index.ts` — public barrel export (named + default `useTouchOutside`)
 - `src/types.ts` — all public TypeScript interfaces and union types (no runtime code)
-- `src/layerStack.ts` — `createLayerStack()`, `defaultLayerStack`, and internal `resolveLayerStack()`
+- `src/layerStack.ts` — `createLayerStack()`, `defaultLayerStack`, internal `resolveLayerStack()`, the shared `globalThis` registry (`Symbol.for('react-touch-outside.registry.v1')`) and render-order stacking (`pushLayerInRenderOrder`, `nextLayerSeq`)
 - `src/utils.ts` — cross-realm DOM guards (`isDomNode`, `isDomElement`), Shadow DOM host-walking containment (`containsElement`), selector matching (`isElementIgnored`, `isTargetIgnored`), branch detection (`BRANCH_ATTRIBUTE`, `isBranchTarget`), iframe deep `activeElement` helper (`getDeepActiveElement`), `debounce`, platform helpers, `devWarn`
 - `src/useTouchOutside.ts` — `useTouchOutside`, `useDismissableLayer`, `TAP_MOVE_THRESHOLD_PX`, press-origin drag-out guard, mobile tap dedupe, `Escape` IME guard, `focusin` focus-outside detection, hardened `detectIframe`, LIFO `LayerStack` commit-ordered registration
 - `src/native.ts` — zero-`react-native`-import React Native support via `TouchOutsideProvider`, `useNativeLayer`, and `useTouchOutsideNative`
 - `src/TouchOutside.tsx` — `TouchOutside` and `TouchOutsideNative` `forwardRef` components (`React.createElement` only, React 19 ref cleanup forwarding)
-- `src/index.test.tsx`, `src/regressions.test.tsx`, `src/v16.test.tsx`, `src/v17.test.tsx` — Vitest + Testing Library test suites (must also pass on React 18: CI runs a React 18 job; use `it.runIf` for React-19-only behaviour and filter React 18's dev `'error'` listeners when counting `addEventListener` calls)
+- `scripts/build-llms-full.mjs` — regenerates `llms-full.txt` on every build (never edit it by hand)
+- `scripts/smoke-dist.cjs` — dist smoke (CJS/ESM parity, shared stack, SSR); also runs on Node 18 in CI
+- `scripts/smoke-legacy-react.cjs` — React 16.8 / 17 smoke against the packed package (see CI)
+- `demo/index.html` — GitHub Pages demo (loads `dist/index.js`; React from esm.sh)
+- `src/index.test.tsx`, `src/regressions.test.tsx`, `src/v16.test.tsx`, `src/v17.test.tsx`, `src/v18.test.tsx` — Vitest + Testing Library test suites (must also pass on React 18: CI runs a React 18 job; use `it.runIf` for React-19-only behaviour and filter React 18's dev `'error'` listeners when counting `addEventListener` calls)
 
 ## Non-Negotiable Invariants
 
@@ -30,13 +34,16 @@ Run from the package root (the repository root):
 3. **`"use client";` at byte 0** of both `dist/index.js` and `dist/index.cjs` (handled in `tsup.config.ts` `onSuccess`).
 4. **Declaration hygiene.** Zero `Buffer`, `BufferEncoding`, `NodeJS.*`, or `React.JSX` in `dist/index.d.ts` and `dist/index.d.cts`. Use `ReturnType<typeof setTimeout>` and `React.ElementType` / `React.createElement`.
 5. **React 19 / Concurrent Mode purity.** Sync callback and option refs inside `useIsomorphicLayoutEffect`, never mutate shared state during render, and preserve React 19 callback ref cleanup functions in `mergeRefs`.
-6. **Non-starving `LayerStack`.** Track handled events per layer stack via `WeakSet<Event>`; do not call `stopImmediatePropagation()`.
+6. **Non-starving `LayerStack`.** Track handled events **per stack** (`markEventHandledByStack` / `isEventHandledByStack`); independent stacks must not affect each other; do not call `stopImmediatePropagation()`.
 7. **Cross-realm & Shadow DOM safety.** Use duck-typed `isDomNode` / `isDomElement` instead of `instanceof Node` / `Element`, inspect `event.composedPath()`, and walk ShadowRoot hosts as fallback. Use `!isDomNode(event.target)` on `window` `blur` checks (avoids both capture-phase element blurs and Proxy window mismatches).
-8. **Docs & trust files stay in sync.** When changing public API or version, update `package.json`, `package-lock.json`, `llms.txt`, `llms-full.txt`, `skills/react-touch-outside/SKILL.md`, `README.md`, `docs/GUIDE.md`, `demo/index.html` (version pill) and `CHANGELOG.md`.
-9. **Stack top = topmost *live* layer.** Use `isEffectiveTop()` (skips registered layers whose element is unmounted), never raw `stack.isTop()`, inside `useTouchOutside.ts`.
-10. **Source maps stay aligned.** `tsup.config.ts` shifts `mappings` by one line when it prepends `"use client";`.
+8. **Docs & trust files stay in sync.** When changing public API or version, update `package.json`, `package-lock.json`, `llms.txt`, `llms-full.txt` (via `npm run build`), `skills/react-touch-outside/SKILL.md`, `README.md`, `docs/GUIDE.md`, `demo/index.html` (version pill), `examples/` and `CHANGELOG.md`.
+9. **Stack top = topmost *live* layer.** Use `isEffectiveTop()` (skips registered layers whose element is unmounted), never raw `stack.isTop()`, inside `useTouchOutside.ts`. Push through `pushLayerInRenderOrder()` with the layer's render sequence (`useMemo(nextLayerSeq, [enabled, stack])`).
+10. **Source maps stay aligned.** `tsup.config.ts` shifts `mappings` by one line when it prepends `"use client";` and keeps exactly one `sourceMappingURL` comment.
+11. **Registry contract.** The `globalThis` registry key `react-touch-outside.registry.v1` is shared across installed versions: only add fields; any incompatible change needs a new key. Never overwrite a value of unknown shape.
+12. **No absolute local paths** in shipped files (CI greps the packed tarball).
 
 ## Conventions
 
 - Keep tests deterministic with `vi.useFakeTimers()` and restore `document.activeElement` / `document.visibilityState` descriptors in `afterEach`.
-- Before finishing any change, verify `type-check`, `lint`, `test`, `build`, byte-0 `"use client";`, `.d.ts`/`.d.cts` leak checks, and `npm pack --dry-run`.
+- Development needs Node `>=20.19` (vitest 4 / vite 7); the published package supports Node `>=18`.
+- Before finishing any change, verify `type-check`, `lint`, `test`, `build`, `node scripts/smoke-dist.cjs`, byte-0 `"use client";`, `.d.ts`/`.d.cts` leak checks, publint, attw and `npm pack --dry-run`.

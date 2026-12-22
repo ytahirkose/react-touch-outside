@@ -2,23 +2,23 @@
 
 > Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking, cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
 
-Version: 1.7.0
+Version: 1.8.0
 License: MIT
-Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`)
+Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`); Node `>=18` for SSR
 Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/index.d.ts` / `./dist/index.d.cts`)
 
 ## Core Exports
 
-- `useTouchOutside<T extends HTMLElement = HTMLDivElement>(callback, options?) => { ref, isInside, isOutside }`
+- `useTouchOutside<T extends Element = HTMLDivElement>(callback, options?) => { ref, isInside, isOutside }` (SVG elements OK)
   - `callback: (event: Event, reason: TouchOutsideReason) => void`
-- `useDismissableLayer<T extends HTMLElement = HTMLElement>(ref, onDismiss, options?) => { isTopLayer, depth }`
+- `useDismissableLayer<T extends Element = HTMLElement>(ref, onDismiss, options?) => { isTopLayer, depth }`
   - Defaults: `stack: true`, `enableEscape: true`
   - `onDismiss: (event: Event, reason: TouchOutsideReason) => void`
 - `TouchOutside` — declarative wrapper (`as="div"`, `onOutside`, `onInside`, `wrapperProps`, forwards `TouchOutsideRef`)
-- `TouchOutsideProvider` — required React Native root (`<TouchOutsideProvider as={View} style={{ flex: 1 }}>`)
+- `TouchOutsideProvider` — required React Native root (`<TouchOutsideProvider as={View} style={{ flex: 1 }}>`, `tapMoveThreshold` default 10)
 - `useTouchOutsideNative(callback, options?) => { ref, touchProps, isInside, isOutside }`
 - `TouchOutsideNative` — React Native wrapper (`as={View}` required on RN; defaults to `'div'` on web)
-- `createLayerStack() => LayerStack` / `defaultLayerStack` — isolated or shared LIFO layer stacks
+- `createLayerStack() => LayerStack` / `defaultLayerStack` — isolated or shared LIFO layer stacks (create once: module scope or `useState(() => createLayerStack())`)
 - `BRANCH_ATTRIBUTE` — `'data-touch-outside-branch'` (set value to `"false"` to opt a subtree out)
 - `TAP_MOVE_THRESHOLD_PX` — `10`
 - Types: `TouchOutsideReason`, `TouchOutsideCallback`, `TouchOutsideEventType`, `TouchOutsideOptions`, `UseTouchOutsideOptions`, `DismissableLayerReturn`, `TouchOutsideReturn`, `TouchOutsideHook`, `TouchOutsideNativeOptions`, `TouchOutsideNativeReturn`, `TouchOutsideProps`, `TouchOutsideRef`, `TouchOutsideNativeProps`, `LayerStack`, `LayerId`
@@ -51,7 +51,8 @@ Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/i
 - `detectIframe?: boolean` (default `false`)
 - `detectEscapeKey?: boolean` (default `false`)
 - `enableEscape?: boolean` (overrides `detectEscapeKey` when defined)
-- `stack?: boolean | LayerStack` (default `false`; `true` uses `defaultLayerStack`)
+- `stack?: boolean | LayerStack` (default `false`; `true` uses `defaultLayerStack`; stable object only)
+- `tapMoveThreshold?: number` (default `10`) — max finger travel for a tap in `'click'` mode (web)
 
 ## Recipes
 
@@ -104,19 +105,34 @@ const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reas
 // <View ref={ref} {...touchProps}>...</View>
 ```
 
+### Decision rules (for coding agents)
+- One dropdown/popover/menu → `useTouchOutside(close, { enabled: open })`; nested overlays → `useDismissableLayer(ref, close, { enabled: open })`.
+- The trigger button lives outside the layer → `ignoreRefs: [triggerRef]`.
+- Portaled parts of the same layer → `branchRefs` or `data-touch-outside-branch`; unrelated floating UI (toasts) → `ignoreSelector`.
+- Keyboard users → `detectEscapeKey: true`, `detectFocusOutside: true`.
+- Never create `createLayerStack()` during render.
+- Prefer the default `'click'` (scroll-safe taps, WCAG 2.5.2 pointer-cancellation friendly) over `'mousedown'`.
+
+### Migrating
+- usehooks-ts `useOnClickOutside(ref, fn, 'mousedown')` → `useTouchOutside(fn, { eventType: 'mousedown' })` or `useDismissableLayer(ref, fn, { stack: false, enableEscape: false })`.
+- react-use / ahooks `useClickAway(ref, fn)` → `useTouchOutside(fn)`; Mantine `useClickOutside(fn, events, nodes)` → `useTouchOutside(fn, { eventType: events, branchRefs })`.
+- react-onclickoutside `excludeScrollbar` → default; `outsideClickIgnoreClass` → `ignoreSelector`.
+
 ### Gotchas (choose the right option)
 - Trigger button toggles the overlay → add it to `ignoreRefs`, otherwise the trigger click counts as outside and re-opens.
 - Portaled submenu → `branchRefs: [portalRef]` or `data-touch-outside-branch` on the portal root.
-- Let a child widget consume `Escape` → `ignoreEvents: (e) => e.defaultPrevented`.
+- Let a child widget consume `Escape` → `ignoreEvents: (e) => e.type === 'keydown' && e.defaultPrevented` (checking `defaultPrevented` for every event also ignores outside clicks on router links).
 - Ignore right/middle clicks with `pointerdown` → `ignoreEvents: (e) => (e as PointerEvent).button !== 0`.
-- Overlays in a stack → `enabled: open` (closed/unmounted layers are skipped anyway since 1.7.0).
+- Overlays in a stack → `enabled: open` (closed/unmounted layers are skipped anyway since 1.7.0). Layers opening in the same commit are ordered child-above-parent, portals included (1.8.0). Separate stacks are independent.
 - More recipes & troubleshooting: `llms-full.txt` (also exported as `react-touch-outside/llms-full.txt`) and docs/GUIDE.md.
 
 ## Notes & Invariants
 
 - `"use client";` is prepended at byte 0 of `dist/index.js` and `dist/index.cjs`.
 - SSR-safe: guards `window`, `document`, and `navigator`.
-- Touch-safe: synthetic `mousedown`/`mouseup`/`click` after a handled touch are deduplicated (also across a layer stack); targets detached from the document mid-dispatch are skipped.
+- ESM and CJS builds share one `defaultLayerStack` (versioned `globalThis` registry).
+- Touch-safe: synthetic `mousedown`/`mouseup`/`click` after a handled touch are deduplicated (also across a layer stack).
+- Detached targets: a click whose target was removed mid-dispatch is decided by where the press started (inside/keyboard → skipped, outside → dismissed).
 - Drag-out safe: pressing inside (or inside a branch / ignored element) and releasing outside never dismisses `'click'` or `'mouseup'`.
 - Stacked layers never call `stopImmediatePropagation()`; unrelated listeners keep firing unless `stopPropagation: true` is passed.
 - Public `.d.ts` / `.d.cts` contain zero Node-only types (`Buffer`, `NodeJS.*`) and zero `React.JSX` references.

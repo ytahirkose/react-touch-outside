@@ -32,8 +32,8 @@
 ### Tooling
 - CI: Node 18 dist smoke job (`engines` is `>=18`), React 16.8.0 / 17.0.2 smoke jobs (peer range `>=16.8`), `scripts/smoke-dist.cjs` (CJS/ESM parity, shared stack, SSR of every export), publint, attw, single-sourcemap check and an absolute-path check of the packed files.
 - `overrides.parse5 ^8.1.1` clears the dev-only jsdom advisory (GHSA-wp8c-jm64-5g84); `npm audit` reports 0 vulnerabilities.
-- Size: `dist/index.js` is ~8.3 KB gzipped (was ~6.5 KB); bundled for production (`NODE_ENV=production`, minified, React external) it is ~7.3 KB gzipped, because development warnings are now stripped. `scripts/check-prod-bundle.mjs` (run in CI) verifies that no warning text is left in a production bundle.
-- **Development warnings are strippable:** every warning is guarded by a literal `process.env.NODE_ENV !== 'production'` check that bundlers replace and minifiers remove. Without a `process` global (unbundled browser ESM, e.g. from a CDN) warnings are now silent; before, they were logged there.
+- Size: `dist/index.js` is ~8.3 KB gzipped (was ~6.5 KB); bundled for production (`NODE_ENV=production`, minified, React external) it is ~7.4 KB gzipped, because development warnings are now stripped. `scripts/check-prod-bundle.mjs` (run in CI) checks that a production bundle contains no warning text, that a browser development bundle (`NODE_ENV=development`, no `process` at runtime) still warns, and that a missing `process` or `process.env` is silent and never throws.
+- **Development warnings are strippable.** Each warning site is `try { if (process.env.NODE_ENV !== 'production') warn() } catch {}`. Warnings are shown whenever `process.env.NODE_ENV` is not `'production'`: in Node/SSR, tests, React Native, and every bundler development build that defines it (Vite, webpack, esbuild, Next.js, Parcel). They are removed from production bundles. They are silent only when the code runs unbundled with no `process` / `process.env` at all (e.g. plain ESM from a CDN); before, they were logged there.
 
 ## [1.7.0] - 2026-12-21
 

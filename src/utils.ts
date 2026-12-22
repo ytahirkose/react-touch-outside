@@ -155,15 +155,15 @@ function matchSelector(node: unknown, selector: string, withAncestors: boolean):
   try {
     return node.matches(selector) || (withAncestors && Boolean(node.closest(selector))) ? 1 : 0;
   } catch {
-    if (
-      typeof process !== 'undefined' &&
-      process.env.NODE_ENV !== 'production' &&
-      isDev()
-    ) {
-      devWarn(
-        `invalid-selector:${selector}`,
-        `ignoreSelector ${JSON.stringify(selector)} is not a valid CSS selector and is ignored.`
-      );
+    try {
+      if (process.env.NODE_ENV !== 'production') {
+        devWarn(
+          `invalid-selector:${selector}`,
+          `ignoreSelector ${JSON.stringify(selector)} is not a valid CSS selector and is ignored.`
+        );
+      }
+    } catch {
+      // No `process` / `process.env` (unbundled ESM): stay silent.
     }
     return INVALID_SELECTOR;
   }
@@ -459,14 +459,15 @@ export function removeEventListener(
 }
 
 const warned = new Set<string>();
-// Bundlers replace `process.env.NODE_ENV`; the `typeof` checks keep unbundled ESM silent.
+// Bundlers replace the literal `process.env.NODE_ENV` (see `isDev`).
 declare const process: { env: { NODE_ENV?: string } };
 
 /**
- * Whether development-only checks run. Reads the literal `process.env.NODE_ENV` so bundlers
- * replace it; without `process` (unbundled browser ESM) it is treated as production (silent).
- * Warning sites are written as `typeof process !== 'undefined' && process.env.NODE_ENV !==
- * 'production' && isDev()` so minifiers (esbuild, terser) drop the guarded message strings.
+ * Whether development-only checks run: the literal `process.env.NODE_ENV !== 'production'`,
+ * read inside `try` so a missing `process` / `process.env` (unbundled ESM without a shim) means
+ * silent instead of a crash. Warning sites use the same pattern inline —
+ * `try { if (process.env.NODE_ENV !== 'production') devWarn(…) } catch {}` — so bundlers replace
+ * the literal and minifiers drop the messages from production builds.
  */
 export function isDev(): boolean {
   try {

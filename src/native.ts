@@ -16,7 +16,7 @@ import {
   type LayerId,
   type LayerStack
 } from './layerStack';
-import { debounce, devWarn, isDev, isReactNative } from './utils';
+import { debounce, devWarn, isReactNative } from './utils';
 import { useTouchOutside } from './useTouchOutside';
 import type {
   TouchOutsideEventType,
@@ -26,7 +26,7 @@ import type {
   TouchOutsideReason
 } from './types';
 
-// Bundlers replace `process.env.NODE_ENV` (see `isDev` in ./utils).
+// Bundlers replace the literal `process.env.NODE_ENV` (see `isDev` in ./utils).
 declare const process: { env: { NODE_ENV?: string } };
 
 /**
@@ -214,15 +214,15 @@ export function TouchOutsideProvider({
   let component = as;
   if (!component) {
     if (isReactNative()) {
-      if (
-        typeof process !== 'undefined' &&
-        process.env.NODE_ENV !== 'production' &&
-        isDev()
-      ) {
-        devWarn(
-          'provider-as',
-          '<TouchOutsideProvider> needs a host view on React Native: pass `as={View}` from react-native.'
-        );
+      try {
+        if (process.env.NODE_ENV !== 'production') {
+          devWarn(
+            'provider-as',
+            '<TouchOutsideProvider> needs a host view on React Native: pass `as={View}` from react-native.'
+          );
+        }
+      } catch {
+        // No `process` / `process.env` (unbundled ESM): stay silent.
       }
       return React.createElement(TouchOutsideContext.Provider, { value: null }, children);
     }
@@ -348,17 +348,17 @@ export function useNativeLayer(
   useEffect(() => {
     if (!registry) {
       if (enabled && isReactNative()) {
-        if (
-          typeof process !== 'undefined' &&
-          process.env.NODE_ENV !== 'production' &&
-          isDev()
-        ) {
-          devWarn(
-            'missing-provider',
-            'useTouchOutsideNative / TouchOutsideNative require a <TouchOutsideProvider as={View}> ' +
-              'at the root of your app. React Native has no global touch event API, so outside ' +
-              'touches cannot be detected without it.'
-          );
+        try {
+          if (process.env.NODE_ENV !== 'production') {
+            devWarn(
+              'missing-provider',
+              'useTouchOutsideNative / TouchOutsideNative require a <TouchOutsideProvider as={View}> ' +
+                'at the root of your app. React Native has no global touch event API, so outside ' +
+                'touches cannot be detected without it.'
+            );
+          }
+        } catch {
+          // No `process` / `process.env` (unbundled ESM): stay silent.
         }
       }
       return;

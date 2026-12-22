@@ -42,7 +42,7 @@ Run from the package root (the repository root):
 10. **Source maps stay aligned.** `tsup.config.ts` shifts `mappings` by one line when it prepends `"use client";` and keeps exactly one `sourceMappingURL` comment.
 11. **Registry contract.** The `globalThis` registry key `react-touch-outside.registry.v1` is shared across installed versions: only add fields; any incompatible change needs a new key. Never overwrite a value of unknown shape. Newer copies must not require newly added fields in `isSharedRegistry` (an older copy may have created the registry first); add missing fields lazily to the existing object. The same applies to the stack batch hook `Symbol.for('react-touch-outside.stack.batch.v1')`.
 12. **No absolute local paths** in shipped files (CI greps the packed tarball).
-13. **Strippable dev warnings.** Guard every `devWarn` call with `typeof process !== 'undefined' && process.env.NODE_ENV !== 'production' && isDev()` (literal `process.env.NODE_ENV`, so bundlers replace it and minifiers drop the message).
+13. **Strippable dev warnings.** Write every warning site as `try { if (process.env.NODE_ENV !== 'production') { devWarn(...) } } catch {}`: the literal is replaced by bundlers (dead code in production, `'development'` in browser dev builds) and a missing `process` / `process.env` throws inside the `try` (silent). Never add a `typeof process` guard (bundlers do not replace it, which silences browser dev builds) and never read `process.env` outside a `try`. `scripts/check-prod-bundle.mjs` enforces this.
 
 ## Conventions
 

@@ -739,7 +739,88 @@ describe('v1.8.0 fixes', () => {
     });
   });
 
+  describe('stack caches', () => {
+    it('keeps getDepth correct across push / remove / re-push with many layers', () => {
+      const stack = createLayerStack();
+      const ids = Array.from({ length: 12 }, (_, i) => `layer-${i}`);
+      ids.forEach((id) => stack.push(id));
+      expect(stack.getDepth('layer-11')).toBe(12);
+      stack.remove('layer-3');
+      expect(stack.getDepth('layer-3')).toBe(0);
+      expect(stack.getDepth('layer-4')).toBe(4);
+      expect(stack.getDepth('layer-11')).toBe(11);
+      stack.push('layer-0');
+      expect(stack.getDepth('layer-0')).toBe(11);
+      expect(stack.getDepth('layer-1')).toBe(1);
+      stack.push('layer-3');
+      expect(stack.getDepth('layer-3')).toBe(12);
+      expect(stack.isTop('layer-3')).toBe(true);
+    });
+
+    it('recomputes the top layer for every press (a cached top must not leak into the next press)', () => {
+      const parent = vi.fn();
+      const stack = createLayerStack();
+      let setChildMounted: (value: boolean) => void = () => {};
+      function Child() {
+        const [mounted, setMounted] = useState(true);
+        setChildMounted = setMounted;
+        const ref = React.useRef<HTMLDivElement>(null);
+        // Always enabled: when its element unmounts it stays on the stack as a dormant layer.
+        useDismissableLayer(ref, () => {}, { stack });
+        return mounted ? <div ref={ref}>child</div> : null;
+      }
+      function Parent() {
+        const { ref } = useTouchOutside(parent, { stack });
+        return <div ref={ref}>parent</div>;
+      }
+      render(
+        <>
+          <Parent />
+          <Child />
+        </>
+      );
+      const outside = attach(document.createElement('button'));
+      // Press 1: the live child is on top, so the parent is covered.
+      fireEvent.pointerDown(outside);
+      fireEvent.pointerUp(outside);
+      act(() => setChildMounted(false));
+      // Press 2: the child is dormant now; the parent is the effective top layer.
+      const del = attach(document.createElement('button'));
+      del.addEventListener('click', () => del.remove());
+      fireEvent.pointerDown(del);
+      fireEvent.mouseDown(del);
+      fireEvent.pointerUp(del);
+      fireEvent.mouseUp(del, { detail: 1 });
+      fireEvent.click(del, { detail: 1 });
+      expect(parent).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('development warnings', () => {
+    it('never adds window listeners for the ref check on React Native', () => {
+      const descriptor = Object.getOwnPropertyDescriptor(navigator, 'product');
+      Object.defineProperty(navigator, 'product', { value: 'ReactNative', configurable: true });
+      const add = vi.spyOn(window, 'addEventListener');
+      try {
+        function NoRef({ children }: { children?: React.ReactNode }) {
+          return <section>{children}</section>;
+        }
+        render(
+          <TouchOutside as={NoRef} onOutside={() => {}}>
+            x
+          </TouchOutside>
+        );
+        expect(add.mock.calls.filter(([type]) => type === 'pointerdown')).toHaveLength(0);
+      } finally {
+        add.mockRestore();
+        if (descriptor) {
+          Object.defineProperty(navigator, 'product', descriptor);
+        } else {
+          delete (navigator as unknown as Record<string, unknown>).product;
+        }
+      }
+    });
+
     it('are silent in production and logged in development', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const env = process.env as Record<string, string | undefined>;

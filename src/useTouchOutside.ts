@@ -28,7 +28,6 @@ import {
 } from './layerStack';
 import {
   devWarn,
-  isDev,
   isReactNative,
   isWeb,
   debounce,
@@ -45,7 +44,7 @@ import {
   removeEventListener
 } from './utils';
 
-// Bundlers replace `process.env.NODE_ENV` (see `isDev` in ./utils).
+// Bundlers replace the literal `process.env.NODE_ENV` (see `isDev` in ./utils).
 declare const process: { env: { NODE_ENV?: string } };
 
 const TOUCH_CLICK_DEDUPE_WINDOW_MS = 500;
@@ -119,8 +118,10 @@ function effectiveTopDepth(stack: LayerStack): number {
 }
 
 /**
- * Press listeners of every layer run in the window capture phase before any page handler, so
- * the stack and layer liveness cannot change between them: compute the top once per event.
+ * Press listeners of every layer run in the window capture phase, normally before any page
+ * handler, so the top layer is computed once per event (keyed by the event object) and means
+ * "top when the press began". A third-party window capture listener that changes the stack
+ * mid-dispatch, or re-dispatching the same Event object later, sees that earlier answer.
  */
 const pressTopDepthCache = new WeakMap<Event, Map<LayerStack, number>>();
 
@@ -554,16 +555,16 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     // React Native support goes through <TouchOutsideProvider> (see TouchOutsideNative).
     if (!target || !isWeb()) {
       if (isReactNative()) {
-        if (
-          typeof process !== 'undefined' &&
-          process.env.NODE_ENV !== 'production' &&
-          isDev()
-        ) {
-          devWarn(
-            'web-hook-on-native',
-            'useTouchOutside / TouchOutside only work with DOM events. On React Native use ' +
-              '<TouchOutsideProvider as={View}> with TouchOutsideNative or useTouchOutsideNative.'
-          );
+        try {
+          if (process.env.NODE_ENV !== 'production') {
+            devWarn(
+              'web-hook-on-native',
+              'useTouchOutside / TouchOutside only work with DOM events. On React Native use ' +
+                '<TouchOutsideProvider as={View}> with TouchOutsideNative or useTouchOutsideNative.'
+            );
+          }
+        } catch {
+          // No `process` / `process.env` (unbundled ESM): stay silent.
         }
       }
       return;
@@ -906,16 +907,16 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     if (activeStack && previous && previous !== activeStack) {
       stackIdentityChangesRef.current += 1;
       if (stackIdentityChangesRef.current >= 2) {
-        if (
-          typeof process !== 'undefined' &&
-          process.env.NODE_ENV !== 'production' &&
-          isDev()
-        ) {
-          devWarn(
-            'unstable-stack',
-            'The `stack` option received a new LayerStack on consecutive renders. Create stacks once ' +
-              '(module scope or `useState(() => createLayerStack())`), not inline during render.'
-          );
+        try {
+          if (process.env.NODE_ENV !== 'production') {
+            devWarn(
+              'unstable-stack',
+              'The `stack` option received a new LayerStack on consecutive renders. Create stacks once ' +
+                '(module scope or `useState(() => createLayerStack())`), not inline during render.'
+            );
+          }
+        } catch {
+          // No `process` / `process.env` (unbundled ESM): stay silent.
         }
       }
     } else {

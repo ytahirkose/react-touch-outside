@@ -31,7 +31,7 @@ function mergeRefs<T>(
 }
 import type { TouchOutsideProps, TouchOutsideRef, TouchOutsideNativeProps } from './types';
 
-// Bundlers replace `process.env.NODE_ENV` (see `isDev` in ./utils).
+// Bundlers replace the literal `process.env.NODE_ENV` (see `isDev` in ./utils).
 declare const process: { env: { NODE_ENV?: string } };
 
 /**
@@ -49,28 +49,30 @@ function useWarnIfRefNotAttached(
     if (
       !enabled ||
       elementRef.current != null ||
+      !isDev() ||
+      // Web only: React Native defines `window` without `addEventListener`.
+      isReactNative() ||
       typeof window === 'undefined' ||
-      typeof process === 'undefined' ||
-      process.env.NODE_ENV === 'production' ||
-      !isDev()
+      typeof window.addEventListener !== 'function'
     ) {
       return;
     }
     const check = () => {
       cleanup();
       if (elementRef.current == null) {
-        if (
-          typeof process !== 'undefined' &&
-          process.env.NODE_ENV !== 'production' &&
-          isDev()
-        ) {
-          devWarn(
-            `unattached-ref:${componentName}`,
-            `<${componentName}> has no DOM element attached, so outside interactions are not ` +
-              'detected. When using `as={Component}`, the component must forward its ref ' +
-              '(forwardRef, or the `ref` prop in React 19) to a DOM element. If it intentionally ' +
-              'renders nothing, pass `enabled={false}` while it is hidden.'
-          );
+        try {
+          if (process.env.NODE_ENV !== 'production') {
+            devWarn(
+              `unattached-ref:${componentName}`,
+              `<${componentName}> has no DOM element attached, so outside interactions are not ` +
+                'detected. When using `as={Component}`, the component must forward its ref ' +
+                '(forwardRef, or the `ref` prop in React 19) to a DOM element. If it intentionally ' +
+                'renders nothing, pass `enabled={false}` while it is hidden. (Ignore this if ' +
+                'the component was still loading, e.g. a suspended lazy component.)'
+            );
+          }
+        } catch {
+          // No `process` / `process.env` (unbundled ESM): stay silent.
         }
       }
     };
@@ -211,16 +213,16 @@ export const TouchOutsideNative = forwardRef<TouchOutsideRef, TouchOutsideNative
     const mergedRef = useMemo(() => mergeRefs(elementRef, userRef), [elementRef, userRef]);
 
     if (missingNativeHost) {
-      if (
-        typeof process !== 'undefined' &&
-        process.env.NODE_ENV !== 'production' &&
-        isDev()
-      ) {
-        devWarn(
-          'native-as',
-          '<TouchOutsideNative> needs a host component on React Native: pass `as={View}` ' +
-            "(import { View } from 'react-native'). Outside detection is disabled until then."
-        );
+      try {
+        if (process.env.NODE_ENV !== 'production') {
+          devWarn(
+            'native-as',
+            '<TouchOutsideNative> needs a host component on React Native: pass `as={View}` ' +
+              "(import { View } from 'react-native'). Outside detection is disabled until then."
+          );
+        }
+      } catch {
+        // No `process` / `process.env` (unbundled ESM): stay silent.
       }
       return React.createElement(React.Fragment, null, children);
     }

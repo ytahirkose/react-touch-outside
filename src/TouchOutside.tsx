@@ -1,4 +1,11 @@
-import React, { forwardRef, useContext, useImperativeHandle, useMemo, type Ref } from 'react';
+import React, {
+  forwardRef,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  type Ref
+} from 'react';
 import { useTouchOutside } from './useTouchOutside';
 import { NativeLayerAncestorsContext, useNativeLayer } from './native';
 import { devWarn, isReactNative } from './utils';
@@ -23,6 +30,27 @@ function mergeRefs<T>(
   };
 }
 import type { TouchOutsideProps, TouchOutsideRef, TouchOutsideNativeProps } from './types';
+
+/**
+ * Development-only: the wrapper element must receive our ref, otherwise nothing is detected.
+ * Happens with `as={Component}` when the component does not forward its ref to a DOM element.
+ */
+function useWarnIfRefNotAttached(
+  elementRef: { current: unknown },
+  enabled: boolean,
+  componentName: string
+): void {
+  useEffect(() => {
+    if (enabled && elementRef.current == null) {
+      devWarn(
+        `unattached-ref:${componentName}`,
+        `<${componentName}> could not attach its ref to a DOM element, so outside interactions ` +
+          'are not detected. When using `as={Component}`, the component must forward its ref ' +
+          '(forwardRef, or the `ref` prop in React 19) to a DOM element.'
+      );
+    }
+  }, [elementRef, enabled, componentName]);
+}
 
 /**
  * Declarative wrapper around {@link useTouchOutside}: renders `as` (default `'div'`) and calls
@@ -69,6 +97,8 @@ export const TouchOutside = forwardRef<TouchOutsideRef, TouchOutsideProps>(
       }),
       [elementRef, isInside, isOutside]
     );
+
+    useWarnIfRefNotAttached(elementRef, options.enabled ?? true, 'TouchOutside');
 
     const userRef = wrapperProps.ref;
     const mergedRef = useMemo(() => mergeRefs(elementRef, userRef), [elementRef, userRef]);
@@ -137,6 +167,8 @@ export const TouchOutsideNative = forwardRef<TouchOutsideRef, TouchOutsideNative
       }),
       [elementRef, isInside, isOutside]
     );
+
+    useWarnIfRefNotAttached(elementRef, enabled && !native, 'TouchOutsideNative');
 
     const childAncestors = useMemo(
       () => [...ancestors, nativeLayer.id],

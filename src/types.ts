@@ -70,8 +70,18 @@ export interface TouchOutsideOptions {
    * Only affects `pointerdown` / `mousedown` / `mouseup` / `click`.
    */
   excludeScrollbar?: boolean;
-  /** Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`, or pass a custom `LayerStack`) */
+  /**
+   * Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`, or pass a custom
+   * `LayerStack`). Create custom stacks once (module scope or `useState(() => createLayerStack())`),
+   * never inline during render.
+   */
   stack?: boolean | LayerStack;
+  /**
+   * Max finger travel in px between `touchstart` and `touchend` for a touch to count as a tap in
+   * the default `'click'` mode (default: `TAP_MOVE_THRESHOLD_PX`, `10`). Larger values tolerate
+   * shaky taps; smaller values make scroll gestures less likely to dismiss.
+   */
+  tapMoveThreshold?: number;
 }
 
 /** Alias of {@link TouchOutsideOptions}. */
@@ -85,8 +95,8 @@ export interface DismissableLayerReturn {
   depth: number;
 }
 
-/** Return value of `useTouchOutside`. */
-export interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
+/** Return value of `useTouchOutside` (`T` can be any `Element`, e.g. `SVGSVGElement`). */
+export interface TouchOutsideReturn<T extends Element = HTMLDivElement> {
   /** Ref to attach to the element you want to monitor */
   ref: RefObject<T | null>;
   /** Whether the last interaction was inside the element */
@@ -97,7 +107,7 @@ export interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
 
 /** Call signature of `useTouchOutside` (useful for wrappers and mocks). */
 export interface TouchOutsideHook {
-  <T extends HTMLElement = HTMLDivElement>(
+  <T extends Element = HTMLDivElement>(
     callback: (event: Event, reason: TouchOutsideReason) => void,
     options?: TouchOutsideOptions
   ): TouchOutsideReturn<T>;

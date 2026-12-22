@@ -89,12 +89,12 @@ function isEffectiveTop(stack: LayerStack, id: LayerId): boolean {
   return size - depth === dormantAbove;
 }
 
-interface InternalLayeredOptions<T extends HTMLElement = HTMLDivElement> extends TouchOutsideOptions {
+interface InternalLayeredOptions<T extends Element = HTMLDivElement> extends TouchOutsideOptions {
   externalRef?: RefObject<T | null>;
   trackStackState?: boolean;
 }
 
-function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
+function useTouchOutsideCore<T extends Element = HTMLDivElement>(
   callback: (event: Event, reason: TouchOutsideReason) => void,
   options: InternalLayeredOptions<T> = {}
 ): TouchOutsideReturn<T> & DismissableLayerReturn {
@@ -117,6 +117,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     enableEscape,
     excludeScrollbar = true,
     stack,
+    tapMoveThreshold = TAP_MOVE_THRESHOLD_PX,
     externalRef,
     trackStackState = false
   } = options;
@@ -160,6 +161,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   const lastTouchWasOutsideRef = useRef<boolean | null>(null);
   const dedupedCompatTypesRef = useRef<Set<string>>(new Set());
   const excludeScrollbarRef = useRef(excludeScrollbar);
+  const tapMoveThresholdRef = useRef(TAP_MOVE_THRESHOLD_PX);
   const pressStartedInsideRef = useRef(false);
   /** Where the current pointer/mouse press started (`null` when no press is being tracked). */
   const pressOriginRef = useRef<'inside' | 'outside' | null>(null);
@@ -179,6 +181,10 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     activeStackRef.current = activeStack;
     enabledRef.current = enabled;
     excludeScrollbarRef.current = excludeScrollbar;
+    tapMoveThresholdRef.current =
+      Number.isFinite(tapMoveThreshold) && tapMoveThreshold >= 0
+        ? tapMoveThreshold
+        : TAP_MOVE_THRESHOLD_PX;
   });
 
   const isEventTargetWithin = useCallback(
@@ -428,7 +434,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         if (start && point) {
           const dx = (point.clientX ?? 0) - start.x;
           const dy = (point.clientY ?? 0) - start.y;
-          if (dx * dx + dy * dy > TAP_MOVE_THRESHOLD_PX * TAP_MOVE_THRESHOLD_PX) {
+          if (dx * dx + dy * dy > tapMoveThresholdRef.current * tapMoveThresholdRef.current) {
             start.valid = false;
           }
         }
@@ -457,7 +463,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       if (point) {
         const dx = (point.clientX ?? 0) - start.x;
         const dy = (point.clientY ?? 0) - start.y;
-        if (dx * dx + dy * dy > TAP_MOVE_THRESHOLD_PX * TAP_MOVE_THRESHOLD_PX) {
+        if (dx * dx + dy * dy > tapMoveThresholdRef.current * tapMoveThresholdRef.current) {
           return;
         }
       }
@@ -855,7 +861,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
  * }
  * ```
  */
-export function useTouchOutside<T extends HTMLElement = HTMLDivElement>(
+export function useTouchOutside<T extends Element = HTMLDivElement>(
   callback: (event: Event, reason: TouchOutsideReason) => void,
   options: TouchOutsideOptions = {}
 ): TouchOutsideReturn<T> {
@@ -881,7 +887,7 @@ export function useTouchOutside<T extends HTMLElement = HTMLDivElement>(
  * const { isTopLayer } = useDismissableLayer(panelRef, (_e, reason) => close(reason), { enabled: open });
  * ```
  */
-export function useDismissableLayer<T extends HTMLElement = HTMLElement>(
+export function useDismissableLayer<T extends Element = HTMLElement>(
   ref: RefObject<T | null>,
   onDismiss: (event: Event, reason: TouchOutsideReason) => void,
   options: UseTouchOutsideOptions = {}

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, expectTypeOf } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { isElementIgnored, isBranchTarget, isScrollbarEvent, BRANCH_ATTRIBUTE } from './utils';
 import {
+  TAP_MOVE_THRESHOLD_PX,
+  type TouchOutsideReturn,
   useTouchOutside,
   useDismissableLayer,
   useTouchOutsideNative,
@@ -592,6 +594,73 @@ describe('v1.8.0 fixes', () => {
           Object.defineProperty(holder, key, original);
         }
       }
+    });
+  });
+
+  describe('new opt-in features', () => {
+    it('accepts any Element (e.g. SVG) as the monitored element', () => {
+      const cb = vi.fn();
+      function Chart() {
+        const { ref } = useTouchOutside<SVGSVGElement>(cb);
+        expectTypeOf(ref.current).toEqualTypeOf<SVGSVGElement | null>();
+        return (
+          <div>
+            <svg ref={ref} data-testid="svg">
+              <circle data-testid="circle" r="4" />
+            </svg>
+            <span data-testid="out-svg">out</span>
+          </div>
+        );
+      }
+      expectTypeOf<TouchOutsideReturn<SVGSVGElement>['ref']['current']>().toEqualTypeOf<SVGSVGElement | null>();
+      render(<Chart />);
+      fireEvent.click(screen.getByTestId('circle'));
+      expect(cb).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('out-svg'));
+      expect(cb).toHaveBeenCalledTimes(1);
+    });
+
+    it('tapMoveThreshold configures how far a tap may travel (default TAP_MOVE_THRESHOLD_PX)', () => {
+      expect(TAP_MOVE_THRESHOLD_PX).toBe(10);
+      const loose = vi.fn();
+      const strict = vi.fn();
+      const fallback = vi.fn();
+      function Layers() {
+        const a = useTouchOutside(loose, { tapMoveThreshold: 20 });
+        const b = useTouchOutside(strict);
+        const c = useTouchOutside(fallback, { tapMoveThreshold: Number.NaN });
+        return (
+          <div>
+            <div ref={a.ref}>a</div>
+            <div ref={b.ref}>b</div>
+            <div ref={c.ref}>c</div>
+            <div data-testid="out-tap">out</div>
+          </div>
+        );
+      }
+      render(<Layers />);
+      const out = screen.getByTestId('out-tap');
+      const at = (x: number) => ({ identifier: 0, clientX: x, clientY: 0, pageX: x, pageY: 0 });
+      fireEvent.touchStart(out, { touches: [at(0)], changedTouches: [at(0)] });
+      fireEvent.touchEnd(out, { touches: [], changedTouches: [at(15)] });
+      expect(loose).toHaveBeenCalledTimes(1);
+      expect(strict).not.toHaveBeenCalled();
+      expect(fallback).not.toHaveBeenCalled();
+    });
+
+    it('warns once in development when <TouchOutside as={...}> cannot attach its ref', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      function NoRef({ children }: { children?: React.ReactNode }) {
+        return <section>{children}</section>;
+      }
+      render(
+        <TouchOutside as={NoRef} onOutside={() => {}}>
+          x
+        </TouchOutside>
+      );
+      render(<TouchOutside onOutside={() => {}}>fine</TouchOutside>);
+      const calls = warn.mock.calls.filter((call) => String(call[0]).includes('could not attach'));
+      expect(calls).toHaveLength(1);
     });
   });
 });

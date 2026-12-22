@@ -39,7 +39,7 @@ Run from the package root (the repository root):
 8. **Docs & trust files stay in sync.** When changing public API or version, update `package.json`, `package-lock.json`, `llms.txt`, `llms-full.txt` (via `npm run build`), `skills/react-touch-outside/SKILL.md`, `README.md`, `docs/GUIDE.md`, `demo/index.html` (version pill), `examples/` and `CHANGELOG.md`.
 9. **Stack top = topmost *live* layer.** Use `isEffectiveTop()` (skips registered layers whose element is unmounted), never raw `stack.isTop()`, inside `useTouchOutside.ts`. Push through `pushLayerInRenderOrder()` with the layer's render sequence (`useMemo(nextLayerSeq, [enabled, stack])`).
 10. **Source maps stay aligned.** `tsup.config.ts` shifts `mappings` by one line when it prepends `"use client";` and keeps exactly one `sourceMappingURL` comment.
-11. **Registry contract.** The `globalThis` registry key `react-touch-outside.registry.v1` is shared across installed versions: only add fields; any incompatible change needs a new key. Never overwrite a value of unknown shape.
+11. **Registry contract.** The `globalThis` registry key `react-touch-outside.registry.v1` is shared across installed versions: only add fields; any incompatible change needs a new key. Never overwrite a value of unknown shape. Newer copies must not require newly added fields in `isSharedRegistry` (an older copy may have created the registry first); add missing fields lazily to the existing object. The same applies to the stack batch hook `Symbol.for('react-touch-outside.stack.batch.v1')`.
 12. **No absolute local paths** in shipped files (CI greps the packed tarball).
 
 ## Conventions

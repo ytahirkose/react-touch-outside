@@ -118,6 +118,7 @@ function ScrollablePopoverExample() {
 // Example 5: SVG layer + a child widget that owns Escape (v1.8.0)
 // - any Element works as the monitored element (here an <svg> chart tooltip)
 // - only look at defaultPrevented for keydown: router links call preventDefault() on click
+//   (needs the child's handler to run first: not with capture: true; order-dependent on React 16)
 function SvgTooltipExample({ onClose }: { onClose: () => void }) {
   const { ref } = useTouchOutside<SVGSVGElement>(() => onClose(), {
     detectEscapeKey: true,

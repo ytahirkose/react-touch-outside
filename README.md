@@ -26,7 +26,7 @@ return open ? <div ref={ref}>Menu</div> : null;
 - **Dismiss reason metadata** — Callbacks receive `(event, reason)` with `TouchOutsideReason` (`'pointer' | 'escape' | 'focus' | 'iframe' | 'native'`), 100% compatible with 0- and 1-arg handlers
 - **Drag-out & IME safety** — Pressing inside (or in a branch/ignored element) and releasing outside never dismisses `'click'`/`'mouseup'`; `Escape` ignores IME composition (`isComposing` / `keyCode === 229`)
 - **Mobile taps** — In `click` mode touches are evaluated as taps (`touchstart` → `touchend`, < 10px movement), so scrolling never dismisses, and the ghost `click` is suppressed; synthetic `mousedown`/`mouseup` after a touch are deduplicated too, so `['mousedown', 'touchstart']` fires once
-- **Scrollbar & detached-target safe** — Grabbing the page or a container scrollbar never dismisses (`excludeScrollbar`, RTL-aware); a target that unmounts mid-click is classified by where the press started (an inside/branch item that closes itself never dismisses the layer, an outside "delete" button still does)
+- **Scrollbar & detached-target safe** — Grabbing the page or a container scrollbar never dismisses (`excludeScrollbar`, RTL-aware); a target that unmounts mid-click is classified by where the press started (an inside, branch or same-stack child item that closes itself never dismisses the layer, an outside "delete" button still does)
 - **Shadow DOM, cross-realm & iframes** — Uses `event.composedPath()` + ShadowRoot host walking, duck-typed DOM guards, and hardened `detectIframe` (ignores capture-phase descendant blurs & hidden tabs)
 - **Zero listener churn** — Inline callbacks, selectors, predicates, and ref arrays never re-bind `window` listeners (synced post-commit for React 19 Concurrent Mode safety)
 - **Hook + Component + React Native** — `useTouchOutside`, `useDismissableLayer`, `TouchOutside`; on React Native wrap the app in `<TouchOutsideProvider as={View}>` and use `TouchOutsideNative as={View}` / `useTouchOutsideNative` ([guide](https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md#react-native-usage))
@@ -133,7 +133,7 @@ Requires React `>=16.8` (CI smoke-tests 16.8, 17, 18 and 19) and works on Node `
 
 | You used | Use |
 | --- | --- |
-| `usehooks-ts` `useOnClickOutside(ref, handler, 'mousedown')` | `const { ref } = useTouchOutside(handler, { eventType: 'mousedown' })` (or keep your ref: `useDismissableLayer(ref, handler, { stack: false, enableEscape: false })`) |
+| `usehooks-ts` `useOnClickOutside(ref, handler, 'mousedown')` | `const { ref } = useTouchOutside(handler, { eventType: 'mousedown' })` (or keep your ref: `useDismissableLayer(ref, handler, { stack: false, enableEscape: false, eventType: 'mousedown' })`) |
 | `react-use` / `ahooks` `useClickAway(ref, handler)` | `useTouchOutside(handler)` — default `'click'` is also scroll-safe on touch |
 | `@mantine/hooks` `useClickOutside(handler, events, nodes)` | `useTouchOutside(handler, { eventType: events, branchRefs: nodeRefs })` |
 | `react-onclickoutside` `excludeScrollbar` / `outsideClickIgnoreClass` | on by default (`excludeScrollbar: true`) / `ignoreSelector: '.ignore-react-onclickoutside'` |

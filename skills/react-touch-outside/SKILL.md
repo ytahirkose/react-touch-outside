@@ -119,7 +119,7 @@ function Popover({ onClose }: { onClose: () => void }) {
 - **Scrollbars never dismiss** (`excludeScrollbar` defaults to `true`); pass `excludeScrollbar: false` to restore the old behaviour.
 - **`['mousedown', 'touchstart']` is safe on mobile** (≥1.7.0): synthetic mouse events after a touch are deduplicated. Prefer the default `'click'` mode anyway (scroll-safe taps).
 - **Prefer `enabled: open` for stacked overlays.** Since 1.7.0 an enabled layer whose element is unmounted no longer blocks its parent, but disabling closed layers keeps `depth` accurate.
-- **Let inner widgets keep `Escape`:** `ignoreEvents: (e) => e.type === 'keydown' && e.defaultPrevented` (a plain `e.defaultPrevented` check also ignores outside clicks on router links).
+- **Let inner widgets keep `Escape`:** `ignoreEvents: (e) => e.type === 'keydown' && e.defaultPrevented` (a plain `e.defaultPrevented` check also ignores outside clicks on router links). Not reliable with `capture: true` or on React 16 (listener order); check `e.key` / own state there.
 - **Create stacks once:** `createLayerStack()` at module scope or in `useState(() => createLayerStack())`, never inline in render. Separate stacks are independent.
 - **SVG layers:** `useTouchOutside<SVGSVGElement>(close)` works (any `Element`).
 - **`as={Component}` must forward its ref** to a DOM element, otherwise `TouchOutside` cannot detect anything (dev warning).

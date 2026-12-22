@@ -97,7 +97,7 @@ export function ProfileMenu() {
 | `detectEscapeKey` | `boolean` | `false` | Trigger the outside callback when pressing `Escape` (IME-safe) |
 | `enableEscape` | `boolean` | — | Alias for `detectEscapeKey` (overrides when provided) |
 | `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`); create custom stacks once, never inline in render |
-| `tapMoveThreshold` | `number` | `10` (`TAP_MOVE_THRESHOLD_PX`) | Max finger travel (px) for a touch to count as a tap in `'click'` mode (web) |
+| `tapMoveThreshold` | `number` | `10` (`TAP_MOVE_THRESHOLD_PX`) | Max finger travel (px) for a touch to count as a tap in `'click'` mode (web); `Infinity` disables the check |
 
 `useTouchOutside<T>` / `useDismissableLayer<T>` accept any `Element` type, e.g. `useTouchOutside<SVGSVGElement>(close)`.
 
@@ -160,7 +160,13 @@ export function ModalWithDropdown() {
 
 > **Focus with stacks:** with `stack` + `detectFocusOutside`, the focus-outside decision runs one
 > microtask after `focusin` (so an `autoFocus` inside a child opening in the same commit is seen as
-> belonging to the child).
+> belonging to the child). The callback gets the original `focusin` event after dispatch
+> (`composedPath()` is empty, `currentTarget` is `null`); `stopPropagation` is applied
+> synchronously, only when the layer is the top layer at `focusin`.
+
+> **Portaled children of a stacked layer** must be in the same stack or listed in `branchRefs`
+> (or carry `data-touch-outside-branch`). Otherwise they are outside the parent like any other
+> element: clicking an item that closes such a child also dismisses the parent.
 
 ### `LayerStack` API (`createLayerStack()` / `defaultLayerStack`)
 
@@ -178,7 +184,7 @@ export function ModalWithDropdown() {
 - **Mobile taps in `'click'` mode:** When `'click'` is requested (without explicit `'touchstart'`/`'touchend'`), `useTouchOutside` also tracks touches passively: `touchstart` only records the start point and the interaction is evaluated on `touchend` if the finger moved less than `tapMoveThreshold` (default `TAP_MOVE_THRESHOLD_PX`, 10px) and the touch was not cancelled or multi-finger. A touch that starts a scroll outside therefore no longer dismisses. The synthetic `'click'` that follows a handled tap within `500ms` is ignored, so handlers fire once (also on iOS, where `click` is not fired on non-interactive elements).
 - **Compatibility mouse events:** after a handled touch, the `mousedown` / `mouseup` / `click` that mobile browsers synthesize are swallowed once each (same inside/outside side, within `500ms`), so the classic `eventType: ['mousedown', 'touchstart']` fires once per tap (since 1.7.0). This also applies across a layer stack, so the synthetic event cannot dismiss the next layer.
 - **Scrollbars:** presses on a scrollbar never count as outside (`excludeScrollbar`, default `true`). Only relevant for `pointerdown` / `mousedown` / `mouseup` / `click`. The page scrollbar is detected in viewport coordinates; overlay scrollbars (macOS, mobile) are drawn over content and cannot be detected.
-- **Detached targets:** if the click target was removed from the document while the event was dispatched, the decision uses where the press started: a press that began inside (e.g. a portaled `branchRefs` submenu item that unmounts itself) or a keyboard-activated click is skipped; a press that began outside (e.g. a "delete row" button that removes itself) dismisses (since 1.8.0).
+- **Detached targets:** if the click target was removed from the document while the event was dispatched, the decision uses where the press started: a press that began inside (e.g. a portaled `branchRefs` submenu item that unmounts itself) or a keyboard-activated click is skipped; a press that began outside (e.g. a "delete row" button that removes itself) dismisses (since 1.8.0). Only real pointer clicks (`event.detail > 0`) whose press started at most 2 s earlier use the press origin.
 - **Explicit `'touchstart'`:** Passing `eventType: 'touchstart'` (or `['click', 'touchstart']`) keeps the immediate dismiss-on-touch-start behaviour.
 - **Layer stack & other listeners:** With `stack`, only the top layer handles an outside event (tracked per event), but the event is **not** stopped — other `window`/`document` listeners still receive it. Use `stopPropagation: true` if you want to stop it.
 - **Zero Listener Churn:** Inline `callback`, `onOutside`, `onInside`, `ignoreRefs`, `ignoreSelector`, and `ignoreEvents` are stored in refs so `window` listeners are never torn down and re-attached across re-renders.
@@ -215,6 +221,8 @@ useDismissableLayer(ref, close, {
 });
 ```
 
+This only works when the child's handler runs before the layer's `document` `keydown` listener: true for React 17+ handlers on the child (root delegation, bubbling) without `capture: true`; with `capture: true`, or React 16 (document-level delegation, order of registration), check `event.key` / your own state instead.
+
 ### Ignore right/middle clicks with `pointerdown`
 
 ```tsx
@@ -247,7 +255,7 @@ useDismissableLayer(refs.floating, close, { enabled: open, ignoreRefs: [refs.dom
 
 | You used | Use |
 | --- | --- |
-| `usehooks-ts` `useOnClickOutside(ref, handler, 'mousedown')` | `useTouchOutside(handler, { eventType: 'mousedown' })`, or keep your ref: `useDismissableLayer(ref, handler, { stack: false, enableEscape: false })` |
+| `usehooks-ts` `useOnClickOutside(ref, handler, 'mousedown')` | `useTouchOutside(handler, { eventType: 'mousedown' })`, or keep your ref: `useDismissableLayer(ref, handler, { stack: false, enableEscape: false, eventType: 'mousedown' })` |
 | `react-use` / `ahooks` `useClickAway(ref, handler)` | `useTouchOutside(handler)` (default `'click'` is scroll-safe on touch) |
 | `@mantine/hooks` `useClickOutside(handler, events, nodes)` | `useTouchOutside(handler, { eventType: events, branchRefs })` |
 | `react-onclickoutside` `excludeScrollbar` / `outsideClickIgnoreClass` | on by default / `ignoreSelector: '.ignore-react-onclickoutside'` |
@@ -340,5 +348,5 @@ Notes:
 - **SSR Safe:** Guards `window`, `document`, and `navigator` cleanly (`renderToString` works without side effects).
 - **RSC Compatible:** Built bundles carry the `"use client";` directive.
 - **Bundle Size:** ~7.8 KB gzipped ESM (~21.7 KB minified, whole package incl. React Native provider and development warnings) — tree-shakeable (`sideEffects: false`), 0 dependencies.
-- **One shared stack per page:** the ESM and CJS builds (and other installed 1.8+ copies) share `defaultLayerStack` through a versioned `globalThis` registry, so mixed module formats still coordinate.
+- **One shared stack per page:** the ESM and CJS builds (and other installed or separately bundled 1.8+ copies, e.g. micro-frontends) share `defaultLayerStack` (`stack: true`) through a versioned `globalThis` registry, so mixed module formats still coordinate. To keep one app's layers independent of another's, give it its own `createLayerStack()`.
 - **React:** `>=16.8` (hooks; CI smoke-tests 16.8 and 17, full tests on 18 and 19). **Node:** `>=18` for SSR (CI smoke-tests the build on Node 18). The build uses `React.createElement` only (no `react/jsx-runtime`), and public types avoid `React.JSX`, so older `@types/react` work too.

@@ -108,20 +108,21 @@ const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reas
 ### Decision rules (for coding agents)
 - One dropdown/popover/menu → `useTouchOutside(close, { enabled: open })`; nested overlays → `useDismissableLayer(ref, close, { enabled: open })`.
 - The trigger button lives outside the layer → `ignoreRefs: [triggerRef]`.
-- Portaled parts of the same layer → `branchRefs` or `data-touch-outside-branch`; unrelated floating UI (toasts) → `ignoreSelector`.
+- Portaled parts of the same layer → `branchRefs` or `data-touch-outside-branch`; portaled child layers → same `stack` as the parent; unrelated floating UI (toasts) → `ignoreSelector`.
+- Several apps/bundles on one page (micro-frontends) share `stack: true`; give each app its own `createLayerStack()` to keep them independent.
 - Keyboard users → `detectEscapeKey: true`, `detectFocusOutside: true`.
 - Never create `createLayerStack()` during render.
 - Prefer the default `'click'` (scroll-safe taps, WCAG 2.5.2 pointer-cancellation friendly) over `'mousedown'`.
 
 ### Migrating
-- usehooks-ts `useOnClickOutside(ref, fn, 'mousedown')` → `useTouchOutside(fn, { eventType: 'mousedown' })` or `useDismissableLayer(ref, fn, { stack: false, enableEscape: false })`.
+- usehooks-ts `useOnClickOutside(ref, fn, 'mousedown')` → `useTouchOutside(fn, { eventType: 'mousedown' })` or `useDismissableLayer(ref, fn, { stack: false, enableEscape: false, eventType: 'mousedown' })`.
 - react-use / ahooks `useClickAway(ref, fn)` → `useTouchOutside(fn)`; Mantine `useClickOutside(fn, events, nodes)` → `useTouchOutside(fn, { eventType: events, branchRefs })`.
 - react-onclickoutside `excludeScrollbar` → default; `outsideClickIgnoreClass` → `ignoreSelector`.
 
 ### Gotchas (choose the right option)
 - Trigger button toggles the overlay → add it to `ignoreRefs`, otherwise the trigger click counts as outside and re-opens.
 - Portaled submenu → `branchRefs: [portalRef]` or `data-touch-outside-branch` on the portal root.
-- Let a child widget consume `Escape` → `ignoreEvents: (e) => e.type === 'keydown' && e.defaultPrevented` (checking `defaultPrevented` for every event also ignores outside clicks on router links).
+- Let a child widget consume `Escape` → `ignoreEvents: (e) => e.type === 'keydown' && e.defaultPrevented` (checking `defaultPrevented` for every event also ignores outside clicks on router links). Works only if the child's handler runs before the layer's document `keydown` listener (not with `capture: true`; order-dependent on React 16).
 - Ignore right/middle clicks with `pointerdown` → `ignoreEvents: (e) => (e as PointerEvent).button !== 0`.
 - Overlays in a stack → `enabled: open` (closed/unmounted layers are skipped anyway since 1.7.0). Layers opening in the same commit are ordered child-above-parent, portals included (1.8.0). Separate stacks are independent.
 - More recipes & troubleshooting: `llms-full.txt` (also exported as `react-touch-outside/llms-full.txt`) and docs/GUIDE.md.

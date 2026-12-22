@@ -132,5 +132,8 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "sideEffects": false
+  "sideEffects": false,
+  "overrides": {
+    "parse5": "^8.1.1"
+  }
 }

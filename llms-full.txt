@@ -533,8 +533,18 @@ interface TouchOutsideOptions {
      * Only affects `pointerdown` / `mousedown` / `mouseup` / `click`.
      */
     excludeScrollbar?: boolean;
-    /** Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`, or pass a custom `LayerStack`) */
+    /**
+     * Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`, or pass a custom
+     * `LayerStack`). Create custom stacks once (module scope or `useState(() => createLayerStack())`),
+     * never inline during render.
+     */
     stack?: boolean | LayerStack;
+    /**
+     * Max finger travel in px between `touchstart` and `touchend` for a touch to count as a tap in
+     * the default `'click'` mode (default: `TAP_MOVE_THRESHOLD_PX`, `10`). Larger values tolerate
+     * shaky taps; smaller values make scroll gestures less likely to dismiss.
+     */
+    tapMoveThreshold?: number;
 }
 /** Alias of {@link TouchOutsideOptions}. */
 type UseTouchOutsideOptions = TouchOutsideOptions;
@@ -545,8 +555,8 @@ interface DismissableLayerReturn {
     /** 1-based depth in the layer stack (0 when inactive/unstacked) */
     depth: number;
 }
-/** Return value of `useTouchOutside`. */
-interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
+/** Return value of `useTouchOutside` (`T` can be any `Element`, e.g. `SVGSVGElement`). */
+interface TouchOutsideReturn<T extends Element = HTMLDivElement> {
     /** Ref to attach to the element you want to monitor */
     ref: RefObject<T | null>;
     /** Whether the last interaction was inside the element */
@@ -556,7 +566,7 @@ interface TouchOutsideReturn<T extends HTMLElement = HTMLDivElement> {
 }
 /** Call signature of `useTouchOutside` (useful for wrappers and mocks). */
 interface TouchOutsideHook {
-    <T extends HTMLElement = HTMLDivElement>(callback: (event: Event, reason: TouchOutsideReason) => void, options?: TouchOutsideOptions): TouchOutsideReturn<T>;
+    <T extends Element = HTMLDivElement>(callback: (event: Event, reason: TouchOutsideReason) => void, options?: TouchOutsideOptions): TouchOutsideReturn<T>;
 }
 /** Options for `useTouchOutsideNative` / `TouchOutsideNative` (default `eventType: 'touchstart'`). */
 interface TouchOutsideNativeOptions extends Omit<TouchOutsideOptions, 'eventType'> {
@@ -627,7 +637,7 @@ declare const TAP_MOVE_THRESHOLD_PX = 10;
  * }
  * ```
  */
-declare function useTouchOutside<T extends HTMLElement = HTMLDivElement>(callback: (event: Event, reason: TouchOutsideReason) => void, options?: TouchOutsideOptions): TouchOutsideReturn<T>;
+declare function useTouchOutside<T extends Element = HTMLDivElement>(callback: (event: Event, reason: TouchOutsideReason) => void, options?: TouchOutsideOptions): TouchOutsideReturn<T>;
 /**
  * Stack-aware dismissal for overlays you already hold a ref to (modals, dropdowns, popovers,
  * tooltips). Defaults to `stack: true` (shared {@link defaultLayerStack}) and `enableEscape: true`,
@@ -646,7 +656,7 @@ declare function useTouchOutside<T extends HTMLElement = HTMLDivElement>(callbac
  * const { isTopLayer } = useDismissableLayer(panelRef, (_e, reason) => close(reason), { enabled: open });
  * ```
  */
-declare function useDismissableLayer<T extends HTMLElement = HTMLElement>(ref: RefObject<T | null>, onDismiss: (event: Event, reason: TouchOutsideReason) => void, options?: UseTouchOutsideOptions): DismissableLayerReturn;
+declare function useDismissableLayer<T extends Element = HTMLElement>(ref: RefObject<T | null>, onDismiss: (event: Event, reason: TouchOutsideReason) => void, options?: UseTouchOutsideOptions): DismissableLayerReturn;
 
 interface TouchOutsideProviderProps {
     children?: React.ReactNode;
@@ -740,7 +750,9 @@ declare function isElementIgnored(target: EventTarget | null, ignoreRefs?: Reado
 declare function isTargetIgnored(event: Event, ignoreRefs?: ReadonlyArray<RefObject<Element | null>>, ignoreSelector?: string): boolean;
 /**
  * Returns `true` when a mouse/pointer event was pressed on the scrollbar of its target element
- * (the page scrollbar targets `<html>`; nested scroll containers target themselves). RTL-aware.
+ * (the page scrollbar targets `<html>` and is checked in viewport coordinates; nested scroll
+ * containers target themselves). RTL-aware. Overlay scrollbars (macOS, mobile) draw over content
+ * and cannot be told apart from a press on the content.
  * Used by the `excludeScrollbar` option so dragging a scrollbar never dismisses a layer.
  *
  * @example

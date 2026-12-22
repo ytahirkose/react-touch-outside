@@ -60,6 +60,77 @@ jobs:
           if grep -nE 'Buffer|NodeJS\.|React\.JSX' dist/index.d.ts dist/index.d.cts; then
             echo "Node-only or React.JSX types leaked into declarations"; exit 1
           fi
-          node -e "const m=require('./dist/index.cjs'); if (typeof m.useTouchOutside !== 'function') process.exit(1)"
-          node --input-type=module -e "import('./dist/index.js').then(m => { if (typeof m.useTouchOutside !== 'function') process.exit(1) })"
+          for f in dist/index.js dist/index.cjs; do
+            [ "$(grep -c 'sourceMappingURL=' "$f")" = "1" ] || { echo "expected exactly one sourceMappingURL in $f"; exit 1; }
+          done
+          node scripts/smoke-dist.cjs
           npm pack --dry-run
+
+      - name: Check package contents for local paths
+        run: |
+          npm pack --silent
+          tar -xzf react-touch-outside-*.tgz
+          if grep -rnE '/Users/|/home/[a-z]|/private/(tmp|var)/' package; then
+            echo "absolute local paths found in the npm package"; exit 1
+          fi
+          rm -rf package react-touch-outside-*.tgz
+
+      - name: Lint package metadata (publint, attw)
+        run: |
+          npx --yes publint
+          npx --yes @arethetypeswrong/cli --pack . --exclude-entrypoints ./llms.txt ./llms-full.txt
+
+  node18-dist-smoke:
+    name: Node 18 dist smoke (engines >=18)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 (build toolchain needs >=20.19)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and build
+        run: npm ci && npm run build
+
+      - name: Setup Node.js 18
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Run dist smoke on Node 18
+        run: node scripts/smoke-dist.cjs
+
+  legacy-react:
+    name: React ${{ matrix.react }} smoke (peer react >=16.8)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        react: ['16.8.0', '17.0.2']
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install, build and pack
+        run: npm ci && npm run build && npm pack --silent
+
+      - name: Install the packed package with React ${{ matrix.react }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/legacy"
+          cd "$RUNNER_TEMP/legacy"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/react-touch-outside-*.tgz react@${{ matrix.react }} react-dom@${{ matrix.react }} jsdom@26
+
+      - name: Run legacy React smoke
+        working-directory: ${{ runner.temp }}/legacy
+        run: node "$GITHUB_WORKSPACE/scripts/smoke-legacy-react.cjs"

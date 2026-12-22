@@ -49,6 +49,9 @@ const TOUCH_CLICK_DEDUPE_WINDOW_MS = 500;
 export const TAP_MOVE_THRESHOLD_PX = 10;
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+/** A press origin older than this is never used to classify a detached click target. */
+const PRESS_ORIGIN_MAX_AGE_MS = 2000;
+
 const scheduleMicrotask: (task: () => void) => void =
   typeof queueMicrotask === 'function'
     ? (task) => queueMicrotask(task)
@@ -87,6 +90,55 @@ function isEffectiveTop(stack: LayerStack, id: LayerId): boolean {
     }
   }
   return size - depth === dormantAbove;
+}
+
+/**
+ * Depth of the topmost live layer of `stack` (0 when none): `size` minus the dormant layers
+ * registered right below the top. O(n) with an O(1) `getDepth`.
+ */
+function effectiveTopDepth(stack: LayerStack): number {
+  let top = stack.size();
+  const registry = layerLiveness.get(stack);
+  if (!registry || top === 0) {
+    return top;
+  }
+  const dormantDepths = new Set<number>();
+  for (const [id, isLive] of registry) {
+    if (!isLive()) {
+      dormantDepths.add(stack.getDepth(id));
+    }
+  }
+  while (top > 0 && dormantDepths.has(top)) {
+    top -= 1;
+  }
+  return top;
+}
+
+/**
+ * Press listeners of every layer run in the window capture phase before any page handler, so
+ * the stack and layer liveness cannot change between them: compute the top once per event.
+ */
+const pressTopDepthCache = new WeakMap<Event, Map<LayerStack, number>>();
+
+function isEffectiveTopAtPress(stack: LayerStack, id: LayerId, event: Event): boolean {
+  const depth = stack.getDepth(id);
+  if (depth === 0) {
+    return false;
+  }
+  if (depth === stack.size()) {
+    return true;
+  }
+  let perStack = pressTopDepthCache.get(event);
+  if (!perStack) {
+    perStack = new Map();
+    pressTopDepthCache.set(event, perStack);
+  }
+  let top = perStack.get(stack);
+  if (top === undefined) {
+    top = effectiveTopDepth(stack);
+    perStack.set(stack, top);
+  }
+  return depth === top;
 }
 
 interface InternalLayeredOptions<T extends Element = HTMLDivElement> extends TouchOutsideOptions {
@@ -165,6 +217,8 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
   const pressStartedInsideRef = useRef(false);
   /** Where the current pointer/mouse press started (`null` when no press is being tracked). */
   const pressOriginRef = useRef<'inside' | 'outside' | 'covered' | null>(null);
+  /** `event.timeStamp` of the tracked press (stale origins are ignored). */
+  const pressTimeRef = useRef(0);
   const pressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tracksClickRef = useRef(false);
   const tapStartRef = useRef<{ x: number; y: number; valid: boolean; inside: boolean } | null>(null);
@@ -182,7 +236,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     enabledRef.current = enabled;
     excludeScrollbarRef.current = excludeScrollbar;
     tapMoveThresholdRef.current =
-      Number.isFinite(tapMoveThreshold) && tapMoveThreshold >= 0
+      typeof tapMoveThreshold === 'number' && tapMoveThreshold >= 0
         ? tapMoveThreshold
         : TAP_MOVE_THRESHOLD_PX;
   });
@@ -296,11 +350,14 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       // located (e.g. a portaled `branchRefs` submenu item that unmounted itself). For `click` /
       // `mouseup`, decide by where the press started: a press that began outside (e.g. a "delete
       // row" button that removes itself) is a genuine outside interaction. Without a tracked
-      // press (keyboard-activated click), or when it began inside, the event is skipped.
+      // press (keyboard-activated or programmatic click: `detail === 0`), a stale press, or when
+      // it began inside, the event is skipped.
       if (isOutside && isDetachedTarget(event.target)) {
         const pressedOutside =
           (event.type === 'click' || event.type === 'mouseup') &&
-          pressOriginRef.current === 'outside';
+          pressOriginRef.current === 'outside' &&
+          (event as MouseEvent).detail !== 0 &&
+          event.timeStamp - pressTimeRef.current <= PRESS_ORIGIN_MAX_AGE_MS;
         if (!pressedOutside) {
           return;
         }
@@ -518,19 +575,26 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     const handlePressStart = (event: Event) => {
       clearPressResetTimer();
       const element = elementRef.current;
-      const inside = Boolean(element && isEventTargetWithin(element, event.target, event));
+      if (!element) {
+        // Dormant layer (element not mounted): nothing to classify.
+        pressStartedInsideRef.current = false;
+        pressOriginRef.current = null;
+        return;
+      }
+      const inside = isEventTargetWithin(element, event.target, event);
       pressStartedInsideRef.current = inside;
+      pressTimeRef.current = event.timeStamp;
+      if (inside) {
+        pressOriginRef.current = 'inside';
+        return;
+      }
       // 'outside' only counts while this layer is the top layer of its stack: a press inside a
       // stacked child must not dismiss the parent when the child closes itself on click.
       const stackAtPress = activeStackRef.current;
-      const topAtPress = !stackAtPress || isEffectiveTop(stackAtPress, layerId);
-      pressOriginRef.current = !element
-        ? null
-        : inside
-          ? 'inside'
-          : topAtPress
-            ? 'outside'
-            : 'covered';
+      pressOriginRef.current =
+        !stackAtPress || isEffectiveTopAtPress(stackAtPress, layerId, event)
+          ? 'outside'
+          : 'covered';
     };
 
     const handlePressEnd = () => {

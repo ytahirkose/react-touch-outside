@@ -113,6 +113,58 @@ describe('v1.8.0 fixes', () => {
   });
 
   describe('layers mounted in the same commit are stacked in render order', () => {
+    it('notifies stack subscribers once per inserted layer when a nested chain mounts', () => {
+      const stack = createLayerStack();
+      let notifications = 0;
+      const unsubscribe = stack.subscribe!(() => {
+        notifications += 1;
+      });
+      const n = 60;
+      function Layer({ i }: { i: number }) {
+        const ref = React.useRef<HTMLDivElement>(null);
+        useDismissableLayer(ref, () => {}, { stack });
+        return <div ref={ref}>{i < n - 1 ? <Layer i={i + 1} /> : 'leaf'}</div>;
+      }
+      const { unmount } = render(<Layer i={0} />);
+      expect(stack.size()).toBe(n);
+      // Each parent is inserted below its children; the re-pushes are batched (was ~n²/2).
+      expect(notifications).toBeLessThanOrEqual(n);
+      unmount();
+      unsubscribe();
+    });
+
+    it('decides the press origin with O(n) stack work per press, not O(n²)', () => {
+      const inner = createLayerStack();
+      let getDepthCalls = 0;
+      const stack = {
+        push: inner.push,
+        remove: inner.remove,
+        isTop: inner.isTop,
+        size: inner.size,
+        getDepth: (id: symbol | string) => {
+          getDepthCalls += 1;
+          return inner.getDepth(id);
+        }
+      };
+      const n = 150;
+      function Row({ i }: { i: number }) {
+        const { ref } = useTouchOutside(() => {}, { stack });
+        return <div ref={ref}>row {i}</div>;
+      }
+      const { unmount } = render(
+        <div>
+          {Array.from({ length: n }, (_, i) => (
+            <Row key={i} i={i} />
+          ))}
+        </div>
+      );
+      const outside = attach(document.createElement('button'));
+      getDepthCalls = 0;
+      fireEvent.pointerDown(outside);
+      expect(getDepthCalls).toBeLessThan(5 * n);
+      unmount();
+    });
+
     it('mounts many sibling layers in one commit in linear-ish time and in sibling order', () => {
       const stack = createLayerStack();
       const handlers = Array.from({ length: 400 }, () => vi.fn());
@@ -401,8 +453,8 @@ describe('v1.8.0 fixes', () => {
       fireEvent.pointerDown(del);
       fireEvent.mouseDown(del);
       fireEvent.pointerUp(del);
-      fireEvent.mouseUp(del);
-      fireEvent.click(del);
+      fireEvent.mouseUp(del, { detail: 1 });
+      fireEvent.click(del, { detail: 1 });
       expect(cb).toHaveBeenCalledTimes(1);
       expect(cb.mock.calls[0]?.[1]).toBe('pointer');
     });
@@ -421,6 +473,28 @@ describe('v1.8.0 fixes', () => {
       fireEvent.mouseDown(inside);
       fireEvent.mouseUp(outside);
       fireEvent.click(outside);
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it('never uses a stale press origin (keyboard click after an unreleased press, old press)', () => {
+      const cb = vi.fn();
+      render(<Harness cb={cb} />);
+      const del = screen.getByTestId('delete');
+      removeOnClick(del);
+      // A press outside whose release never reaches the window, then a keyboard click (detail 0).
+      fireEvent.pointerDown(document.body);
+      fireEvent.click(del);
+      expect(cb).not.toHaveBeenCalled();
+
+      // A real mouse click (detail 1) whose press is older than the origin window.
+      const outside = screen.getByTestId('outside');
+      removeOnClick(outside);
+      const press = new MouseEvent('mousedown', { bubbles: true, detail: 1 });
+      Object.defineProperty(press, 'timeStamp', { value: 1000 });
+      outside.dispatchEvent(press);
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+      Object.defineProperty(click, 'timeStamp', { value: 1000 + 60_000 });
+      outside.dispatchEvent(click);
       expect(cb).not.toHaveBeenCalled();
     });
 
@@ -463,8 +537,8 @@ describe('v1.8.0 fixes', () => {
       fireEvent.pointerDown(pick);
       fireEvent.mouseDown(pick);
       fireEvent.pointerUp(pick);
-      fireEvent.mouseUp(pick);
-      fireEvent.click(pick);
+      fireEvent.mouseUp(pick, { detail: 1 });
+      fireEvent.click(pick, { detail: 1 });
       expect(screen.queryByTestId('pick')).toBeNull();
       expect(parent).not.toHaveBeenCalled();
     });

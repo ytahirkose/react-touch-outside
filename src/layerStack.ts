@@ -35,14 +35,24 @@ export interface LayerStack {
 export function createLayerStack(): LayerStack {
   const layers: LayerId[] = [];
   const listeners = new Set<() => void>();
+  /** Lazily rebuilt id → index map, so `getDepth` is O(1) between changes. */
+  let indexCache: Map<LayerId, number> | null = null;
+  /** > 0 while a batch of changes is applied: listeners are notified once at the end. */
+  let batchDepth = 0;
+  let changedInBatch = false;
 
   const notify = () => {
+    indexCache = null;
+    if (batchDepth > 0) {
+      changedInBatch = true;
+      return;
+    }
     for (const listener of Array.from(listeners)) {
       listener();
     }
   };
 
-  return {
+  const stack: LayerStack = {
     push(id: LayerId): number {
       const existingIdx = layers.indexOf(id);
       if (existingIdx !== -1) {
@@ -70,8 +80,18 @@ export function createLayerStack(): LayerStack {
     },
 
     getDepth(id: LayerId): number {
-      const idx = layers.indexOf(id);
-      return idx === -1 ? 0 : idx + 1;
+      if (layers.length < 8) {
+        const idx = layers.indexOf(id);
+        return idx === -1 ? 0 : idx + 1;
+      }
+      if (!indexCache) {
+        indexCache = new Map();
+        for (let i = 0; i < layers.length; i += 1) {
+          indexCache.set(layers[i], i);
+        }
+      }
+      const idx = indexCache.get(id);
+      return idx === undefined ? 0 : idx + 1;
     },
 
     size(): number {
@@ -85,6 +105,39 @@ export function createLayerStack(): LayerStack {
       };
     }
   };
+
+  const batch: BatchUpdates = (apply) => {
+    batchDepth += 1;
+    try {
+      apply();
+    } finally {
+      batchDepth -= 1;
+      if (batchDepth === 0 && changedInBatch) {
+        changedInBatch = false;
+        notify();
+      }
+    }
+  };
+  Object.defineProperty(stack, BATCH_KEY, { value: batch, enumerable: false });
+  return stack;
+}
+
+type BatchUpdates = (apply: () => void) => void;
+
+/**
+ * Internal, cross-copy hook on stacks made by `createLayerStack`: apply several push/remove
+ * calls and notify subscribers once. Custom stacks without it are updated call by call.
+ */
+const BATCH_KEY = Symbol.for('react-touch-outside.stack.batch.v1');
+
+/** @internal Apply `apply` to `stack` with a single subscriber notification when supported. */
+export function batchStackUpdates(stack: LayerStack, apply: () => void): void {
+  const batch = (stack as unknown as Record<symbol, unknown>)[BATCH_KEY];
+  if (typeof batch === 'function') {
+    (batch as BatchUpdates)(apply);
+  } else {
+    apply();
+  }
 }
 
 function isLayerStack(value: unknown): value is LayerStack {
@@ -278,11 +331,19 @@ export function pushLayerInRenderOrder(stack: LayerStack, entry: CommitBatchEntr
   }
 
   removeCommitBatchEntry(stack, entry.id);
+  batchStackUpdates(stack, () => insertInRenderOrder(stack, batch as CommitBatchEntry[], entry));
+}
+
+function insertInRenderOrder(
+  stack: LayerStack,
+  batch: CommitBatchEntry[],
+  entry: CommitBatchEntry
+): void {
   stack.push(entry.id);
 
   // `batch` is kept in stack order (bottom → top): every entry is pushed through here and
   // re-pushed in batch order. Insert the new entry below the first entry it must sit under —
-  // one linear scan, so mounting many layers in one commit stays O(n²) overall.
+  // one linear scan; the re-pushes below notify subscribers once.
   let insertAt = -1;
   for (let i = 0; i < batch.length; i += 1) {
     if (belongsBelow(entry, batch[i])) {

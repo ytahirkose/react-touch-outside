@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { isElementIgnored, isBranchTarget, BRANCH_ATTRIBUTE } from './utils';
+import { isElementIgnored, isBranchTarget, isScrollbarEvent, BRANCH_ATTRIBUTE } from './utils';
 import {
   useTouchOutside,
   useDismissableLayer,
@@ -290,6 +290,63 @@ describe('v1.8.0 fixes', () => {
       fireEvent.click(screen.getByTestId('outside5'));
       expect(y).toHaveBeenCalledTimes(1);
       expect(x).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('page scrollbar detection on <html>', () => {
+    const keys = ['clientWidth', 'clientHeight', 'offsetWidth', 'scrollWidth', 'scrollHeight'];
+    function htmlEvent(clientX: number, clientY: number, offsetX: number, offsetY: number) {
+      const event = new MouseEvent('click', { bubbles: true, clientX, clientY });
+      Object.defineProperty(event, 'offsetX', { value: offsetX });
+      Object.defineProperty(event, 'offsetY', { value: offsetY });
+      Object.defineProperty(event, 'target', { value: document.documentElement });
+      return event;
+    }
+
+    it('uses viewport coordinates, so clicks on a scrolled, horizontally overflowing page count', () => {
+      const html = document.documentElement;
+      Object.defineProperties(html, {
+        clientWidth: { configurable: true, value: 1000 },
+        clientHeight: { configurable: true, value: 800 },
+        offsetWidth: { configurable: true, value: 1000 },
+        scrollWidth: { configurable: true, value: 1200 },
+        scrollHeight: { configurable: true, value: 5000 }
+      });
+      try {
+        // Page scrolled by 2000px: body margin click at clientY 300 has offsetY 2300.
+        expect(isScrollbarEvent(htmlEvent(4, 300, 4, 2300))).toBe(false);
+        // Real scrollbar presses (viewport edge).
+        expect(isScrollbarEvent(htmlEvent(1005, 300, 1005, 2300))).toBe(true);
+        expect(isScrollbarEvent(htmlEvent(300, 805, 300, 2805))).toBe(true);
+      } finally {
+        for (const key of keys) {
+          delete (html as unknown as Record<string, unknown>)[key];
+        }
+      }
+    });
+
+    it('detects the left-hand page scrollbar of RTL documents', () => {
+      const html = document.documentElement;
+      Object.defineProperties(html, {
+        clientWidth: { configurable: true, value: 985 },
+        clientHeight: { configurable: true, value: 800 },
+        offsetWidth: { configurable: true, value: 1000 },
+        scrollWidth: { configurable: true, value: 985 },
+        scrollHeight: { configurable: true, value: 5000 }
+      });
+      const innerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1000 });
+      html.style.direction = 'rtl';
+      try {
+        expect(isScrollbarEvent(htmlEvent(5, 300, 5, 300))).toBe(true);
+        expect(isScrollbarEvent(htmlEvent(500, 300, 500, 300))).toBe(false);
+      } finally {
+        html.style.direction = '';
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth });
+        for (const key of keys) {
+          delete (html as unknown as Record<string, unknown>)[key];
+        }
+      }
     });
   });
 

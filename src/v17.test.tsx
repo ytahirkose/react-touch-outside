@@ -240,7 +240,11 @@ describe('v1.7.0 fixes', () => {
       const html = document.documentElement;
       makeScrollable(html);
       try {
-        mouseAt(html, 'mousedown', 110, 10);
+        // Browsers report viewport coordinates in clientX/Y (offsetX/Y are document-relative).
+        const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 110, clientY: 10 });
+        Object.defineProperty(event, 'offsetX', { value: 110 });
+        Object.defineProperty(event, 'offsetY', { value: 10 });
+        html.dispatchEvent(event);
         expect(cb).not.toHaveBeenCalled();
       } finally {
         for (const key of ['clientWidth', 'clientHeight', 'offsetWidth', 'scrollWidth', 'scrollHeight']) {

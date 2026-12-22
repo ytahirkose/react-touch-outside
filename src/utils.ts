@@ -356,7 +356,9 @@ export function isDetachedTarget(target: EventTarget | null): boolean {
 
 /**
  * Returns `true` when a mouse/pointer event was pressed on the scrollbar of its target element
- * (the page scrollbar targets `<html>`; nested scroll containers target themselves). RTL-aware.
+ * (the page scrollbar targets `<html>` and is checked in viewport coordinates; nested scroll
+ * containers target themselves). RTL-aware. Overlay scrollbars (macOS, mobile) draw over content
+ * and cannot be told apart from a press on the content.
  * Used by the `excludeScrollbar` option so dragging a scrollbar never dismisses a layer.
  *
  * @example
@@ -380,16 +382,35 @@ export function isScrollbarEvent(event: Event): boolean {
   if (typeof clientWidth !== 'number' || typeof clientHeight !== 'number') {
     return false;
   }
+  const isRtl = () => {
+    try {
+      return el.ownerDocument?.defaultView?.getComputedStyle?.(el).direction === 'rtl';
+    } catch {
+      return false;
+    }
+  };
+
+  // The page scrollbar belongs to <html>, whose offsetX/Y are document-relative (they grow as the
+  // page scrolls) while clientWidth/Height are the viewport size: compare viewport coordinates.
+  if (el.ownerDocument && el === el.ownerDocument.documentElement) {
+    const { clientX, clientY } = event as MouseEvent;
+    if (typeof clientX !== 'number' || typeof clientY !== 'number' || clientWidth <= 0) {
+      return false;
+    }
+    if (clientY >= clientHeight && clientHeight > 0) {
+      return true;
+    }
+    if (isRtl()) {
+      const viewportWidth = el.ownerDocument.defaultView?.innerWidth ?? clientWidth;
+      const scrollbarWidth = viewportWidth - clientWidth;
+      return scrollbarWidth > 0 && clientX < scrollbarWidth;
+    }
+    return clientX >= clientWidth;
+  }
   const canScrollY = clientHeight > 0 && scrollHeight > clientHeight;
   const canScrollX = clientWidth > 0 && scrollWidth > clientWidth;
   if (canScrollY) {
-    let rtl = false;
-    try {
-      rtl = el.ownerDocument?.defaultView?.getComputedStyle?.(el).direction === 'rtl';
-    } catch {
-      rtl = false;
-    }
-    if (rtl) {
+    if (isRtl()) {
       const scrollbarWidth = (offsetWidth ?? 0) - clientWidth;
       if (scrollbarWidth > 0 && offsetX <= scrollbarWidth) {
         return true;

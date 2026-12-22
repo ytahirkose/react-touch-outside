@@ -225,21 +225,6 @@ export function ProfileMenu() {
 | `enableEscape` | `boolean` | — | Alias for `detectEscapeKey` (overrides when provided) |
 | `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`) |
 
---- | --- | --- | --- |
-| `enabled` | `boolean` | `true` | Enable/disable event & keyboard listeners |
-| `eventType` | `TouchOutsideEventType \| TouchOutsideEventType[]` | `'click'` (web) / `'touchstart'` (`*Native`) | `'pointerdown' \| 'mousedown' \| 'mouseup' \| 'click' \| 'touchstart' \| 'touchend'` |
-| `capture` | `boolean` | `false` | Listen during the DOM capture phase |
-| `stopPropagation` | `boolean` | `false` | Call `event.stopPropagation()` on outside hits |
-| `onOutside` | `(event: Event) => void` | — | Extra outside callback (alongside hook `callback`) |
-| `onInside` | `(event: Event) => void` | — | Callback fired when interaction lands inside |
-| `debounceMs` | `number` | `0` | Debounce outside callbacks in `ms` (auto-cancelled on unmount) |
-| `ignoreRefs` | `Array<RefObject<HTMLElement \| null>>` | — | External trigger/portal refs excluded from outside detection |
-| `ignoreSelector` | `string` | — | CSS selector (e.g. `'[data-outside-ignore]'`) excluded safely (web only) |
-| `ignoreEvents` | `(event: Event) => boolean` | — | Predicate to skip specific events |
-| `detectIframe` | `boolean` | `false` | Detect focus moving into external `<iframe>`s (checked one tick after window `blur`) |
-| `detectEscapeKey` | `boolean` | `false` | Trigger outside callback when pressing `Escape` |
-| `enableEscape` | `boolean` | — | Ergonomic alias for `detectEscapeKey` (overrides when provided) |
-| `stack` | `boolean \| LayerStack` | `false` | Coordinate dismissal across nested overlays (`true` uses `defaultLayerStack`) |
 
 ---
 

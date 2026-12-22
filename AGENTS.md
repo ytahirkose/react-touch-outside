@@ -4,13 +4,13 @@ Guidance for coding agents working in this repository.
 
 ## Commands
 
-Run from the package root (`/Users/yasartahirkose/Desktop/npm-packages/react-touch-outside` or repo root):
+Run from the package root (the repository root):
 
 - `npm run type-check` — TypeScript check (`tsc --noEmit`)
 - `npm run lint` — ESLint (`eslint src`)
 - `npm test` — Vitest unit & regression suite (`vitest --run`)
 - `npm run build` — tsup ESM/CJS/DTS build (`dist/index.js`, `dist/index.cjs`, `dist/index.d.ts`, `dist/index.d.cts`)
-- `npm pack --dry-run --json --cache /tmp/npm-cache` — inspect published package contents
+- `npm pack --dry-run` — inspect published package contents (must not contain absolute local paths)
 
 ## Architecture
 

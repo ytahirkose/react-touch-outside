@@ -19,7 +19,17 @@ export default defineConfig({
     // Rollup tree-shaking drops esbuild's "use client" banner, so prepend it after the build.
     const { readFile, writeFile } = await import('node:fs/promises');
     for (const file of ['dist/index.js', 'dist/index.cjs']) {
-      const content = await readFile(file, 'utf8');
+      let content = await readFile(file, 'utf8');
+      // The minify + treeshake passes can each append a sourceMappingURL comment: keep exactly one.
+      const mapComment = content.match(/\/\/# sourceMappingURL=[^\s]+/)?.[0];
+      if (mapComment) {
+        const stripped = content.replace(/\n?\/\/# sourceMappingURL=[^\s]+/g, '').replace(/\s+$/, '');
+        const deduped = `${stripped}\n${mapComment}\n`;
+        if (deduped !== content) {
+          content = deduped;
+          await writeFile(file, content, 'utf8');
+        }
+      }
       if (!content.startsWith('"use client"')) {
         await writeFile(file, `"use client";
 ${content}`, 'utf8');

@@ -247,7 +247,7 @@ describe('v1.6.0 audit fixes and new features', () => {
       expect(enabledCb.mock.calls[1]?.[1]).toBe('focus');
     });
 
-    it('respects LayerStack, Shadow DOM composedPath, ignoreEvents, and non-DOM targets on focusin', () => {
+    it('respects LayerStack, Shadow DOM composedPath, ignoreEvents, and non-DOM targets on focusin', async () => {
       const stack = createLayerStack();
       const onOuter = vi.fn();
       const onInner = vi.fn();
@@ -311,7 +311,11 @@ describe('v1.6.0 audit fixes and new features', () => {
       expect(onInner).not.toHaveBeenCalled();
 
       // Outside focusin dismisses ONLY top layer while unrelated listeners still fire
+      // (stacked focus-outside is decided one microtask later, since 1.8.0)
       fireEvent.focusIn(screen.getByTestId('outside-btn'));
+      await act(async () => {
+        await Promise.resolve();
+      });
       expect(onInner).toHaveBeenCalledTimes(1);
       expect(onInner.mock.calls[0]?.[1]).toBe('focus');
       expect(onOuter).not.toHaveBeenCalled();

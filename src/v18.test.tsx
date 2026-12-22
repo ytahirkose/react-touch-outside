@@ -293,6 +293,76 @@ describe('v1.8.0 fixes', () => {
     });
   });
 
+  describe('focus-outside with a layer stack', () => {
+    it('does not dismiss the parent when a child mounted in this commit autofocuses', async () => {
+      const parent = vi.fn();
+      const child = vi.fn();
+      const stack = createLayerStack();
+      function Child() {
+        const { ref } = useTouchOutside(child, { stack, detectFocusOutside: true });
+        return createPortal(
+          <div ref={ref}>
+            <input autoFocus data-testid="child-input" />
+          </div>,
+          document.body
+        );
+      }
+      function Parent() {
+        const [open, setOpen] = useState(false);
+        const { ref } = useTouchOutside(parent, { stack, detectFocusOutside: true });
+        return (
+          <div ref={ref}>
+            <button data-testid="open-child" onClick={() => setOpen(true)}>
+              open
+            </button>
+            {open && <Child />}
+          </div>
+        );
+      }
+      render(<Parent />);
+      act(() => {
+        screen.getByTestId('open-child').focus();
+      });
+      fireEvent.click(screen.getByTestId('open-child'));
+      await flushMicrotasks();
+      expect(document.activeElement).toBe(screen.getByTestId('child-input'));
+      expect(parent).not.toHaveBeenCalled();
+      expect(child).not.toHaveBeenCalled();
+    });
+
+    it('never calls a stale callback when the layer unmounts before the deferred check', async () => {
+      const cb = vi.fn();
+      const stack = createLayerStack();
+      function Layer() {
+        const { ref } = useTouchOutside(cb, { stack, detectFocusOutside: true });
+        return <div ref={ref}>layer</div>;
+      }
+      function App({ show }: { show: boolean }) {
+        return (
+          <div>
+            {show && <Layer />}
+            <button data-testid="elsewhere">elsewhere</button>
+          </div>
+        );
+      }
+      const { rerender } = render(<App show />);
+      act(() => {
+        fireEvent.focusIn(screen.getByTestId('elsewhere'));
+        rerender(<App show={false} />);
+      });
+      await flushMicrotasks();
+      expect(cb).not.toHaveBeenCalled();
+
+      // Still dismisses normally (asynchronously) while mounted.
+      rerender(<App show />);
+      fireEvent.focusIn(screen.getByTestId('elsewhere'));
+      expect(cb).not.toHaveBeenCalled();
+      await flushMicrotasks();
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb.mock.calls[0]?.[1]).toBe('focus');
+    });
+  });
+
   describe('unstable `stack` objects', () => {
     it('an inline createLayerStack() does not loop forever and warns once', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

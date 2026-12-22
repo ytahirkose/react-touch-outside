@@ -49,6 +49,13 @@ const TOUCH_CLICK_DEDUPE_WINDOW_MS = 500;
 export const TAP_MOVE_THRESHOLD_PX = 10;
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+const scheduleMicrotask: (task: () => void) => void =
+  typeof queueMicrotask === 'function'
+    ? (task) => queueMicrotask(task)
+    : (task) => {
+        void Promise.resolve().then(task);
+      };
+
 /** Mouse events browsers synthesize after a touch (`mousedown` → `mouseup` → `click`). */
 const COMPAT_MOUSE_EVENTS = new Set(['mousedown', 'mouseup', 'click']);
 const POINTER_LIKE_EVENTS = new Set(['pointerdown', 'mousedown', 'mouseup', 'click']);
@@ -649,27 +656,51 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
         return;
       }
 
+      const dismiss = () => {
+        setInteractionState((prev) =>
+          !prev.isInside && prev.isOutside ? prev : { isInside: false, isOutside: true }
+        );
+        invokeOutside(event, 'focus');
+      };
+
       const currentStack = activeStackRef.current;
-      if (currentStack) {
+      if (!currentStack) {
+        if (stopPropagation) {
+          event.stopPropagation();
+        }
+        dismiss();
+        return;
+      }
+
+      if (stopPropagation && isEffectiveTop(currentStack, layerId)) {
+        event.stopPropagation();
+      }
+
+      // `autoFocus` inside a child layer that mounts in this commit fires `focusin` before the
+      // child's layout effect registers it, so decide after the current commit has finished.
+      const target = event.target;
+      scheduleMicrotask(() => {
+        if (
+          disposed ||
+          !enabledRef.current ||
+          elementRef.current !== element ||
+          activeStackRef.current !== currentStack ||
+          isDetachedTarget(target)
+        ) {
+          return;
+        }
         if (isEventHandledByStack(currentStack, event) || !isEffectiveTop(currentStack, layerId)) {
           return;
         }
         markEventHandledByStack(currentStack, event);
-      }
-
-      setInteractionState((prev) =>
-        !prev.isInside && prev.isOutside ? prev : { isInside: false, isOutside: true }
-      );
-
-      if (stopPropagation) {
-        event.stopPropagation();
-      }
-
-      invokeOutside(event, 'focus');
+        dismiss();
+      });
     };
 
+    let disposed = false;
     addEventListener(ownerDoc, 'focusin', handleFocusIn, capture);
     return () => {
+      disposed = true;
       removeEventListener(ownerDoc, 'focusin', handleFocusIn, capture);
     };
   }, [

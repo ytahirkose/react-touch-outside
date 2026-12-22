@@ -1,10 +1,34 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { isElementIgnored, isBranchTarget, BRANCH_ATTRIBUTE } from './utils';
+import {
+  useTouchOutside,
+  useTouchOutsideNative,
+  TouchOutside,
+  TouchOutsideProvider,
+  createLayerStack,
+  defaultLayerStack
+} from './index';
+
+const flushMicrotasks = async () => {
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
+
+const manualNodes: Node[] = [];
+function attach<T extends Node>(node: T): T {
+  manualNodes.push(node);
+  return document.body.appendChild(node);
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
-  document.body.innerHTML = '';
+  for (const node of manualNodes.splice(0)) {
+    node.parentNode?.removeChild(node);
+  }
 });
 
 function nest(depth: number): { root: HTMLElement; leaf: HTMLElement } {
@@ -23,7 +47,7 @@ describe('v1.8.0 fixes', () => {
     it('matches an ancestor without calling closest() when the composed path is available', () => {
       const { root, leaf } = nest(30);
       root.setAttribute('data-outside-ignore', '');
-      document.body.appendChild(root);
+      attach(root);
       const closest = vi.spyOn(Element.prototype, 'closest');
 
       let ignored: boolean | null = null;
@@ -41,7 +65,7 @@ describe('v1.8.0 fixes', () => {
       wrapper.className = 'skip';
       const text = document.createTextNode('hi');
       wrapper.appendChild(text);
-      document.body.appendChild(wrapper);
+      attach(wrapper);
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       // No event: falls back to parentElement + closest().
@@ -68,7 +92,7 @@ describe('v1.8.0 fixes', () => {
       branch.className = 'ignored-zone';
       const iframe = document.createElement('iframe');
       branch.appendChild(iframe);
-      document.body.appendChild(branch);
+      attach(branch);
 
       let branchResult: boolean | null = null;
       let ignoreResult: boolean | null = null;
@@ -84,6 +108,244 @@ describe('v1.8.0 fixes', () => {
       expect(ignoreResult).toBe(true);
     });
   });
-});
 
-export { React };
+  describe('layers mounted in the same commit are stacked in render order', () => {
+    it('keeps a portaled child hook above its parent (click inside child, Escape)', async () => {
+      const parent = vi.fn();
+      const child = vi.fn();
+      const stack = createLayerStack();
+      function Child() {
+        const { ref } = useTouchOutside(child, { stack, detectEscapeKey: true });
+        return createPortal(<div ref={ref} data-testid="child">child</div>, document.body);
+      }
+      function Parent() {
+        const { ref } = useTouchOutside(parent, { stack, detectEscapeKey: true });
+        return (
+          <div ref={ref}>
+            parent
+            <Child />
+          </div>
+        );
+      }
+      function App() {
+        const [open, setOpen] = useState(false);
+        return (
+          <div>
+            <button data-testid="open" onClick={() => setOpen(true)}>
+              open
+            </button>
+            {open && <Parent />}
+          </div>
+        );
+      }
+      render(<App />);
+      fireEvent.click(screen.getByTestId('open'));
+      await flushMicrotasks();
+
+      fireEvent.click(screen.getByTestId('child'));
+      expect(parent).not.toHaveBeenCalled();
+      expect(child).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(child).toHaveBeenCalledTimes(1);
+      expect(parent).not.toHaveBeenCalled();
+    });
+
+    it('keeps a portaled child <TouchOutside> above its parent component', async () => {
+      const parent = vi.fn();
+      const child = vi.fn();
+      const stack = createLayerStack();
+      function App() {
+        const [open, setOpen] = useState(false);
+        return (
+          <div>
+            <button data-testid="open2" onClick={() => setOpen(true)}>
+              open
+            </button>
+            {open && (
+              <TouchOutside stack={stack} onOutside={parent}>
+                parent
+                {createPortal(
+                  <TouchOutside stack={stack} onOutside={child}>
+                    <span data-testid="child2">child</span>
+                  </TouchOutside>,
+                  document.body
+                )}
+              </TouchOutside>
+            )}
+          </div>
+        );
+      }
+      render(<App />);
+      fireEvent.click(screen.getByTestId('open2'));
+      await flushMicrotasks();
+      fireEvent.click(screen.getByTestId('child2'));
+      expect(parent).not.toHaveBeenCalled();
+    });
+
+    it('keeps nested React Native hook layers child-above-parent', async () => {
+      Object.defineProperty(window.navigator, 'product', { value: 'ReactNative', configurable: true });
+      try {
+        const parent = vi.fn();
+        const child = vi.fn();
+        const stack = createLayerStack();
+        const t = { identifier: 0, pageX: 5, pageY: 5, clientX: 5, clientY: 5 };
+        function Child() {
+          const { ref, touchProps } = useTouchOutsideNative(child, { stack });
+          return (
+            <div ref={ref} {...touchProps}>
+              child
+            </div>
+          );
+        }
+        function Parent() {
+          const { ref, touchProps } = useTouchOutsideNative(parent, { stack });
+          return (
+            <div ref={ref} {...touchProps}>
+              parent
+              <Child />
+            </div>
+          );
+        }
+        function App() {
+          const [open, setOpen] = useState(false);
+          return (
+            <TouchOutsideProvider as="div">
+              <button data-testid="open3" onClick={() => setOpen(true)}>
+                open
+              </button>
+              {open && <Parent />}
+              <span data-testid="out3">out</span>
+            </TouchOutsideProvider>
+          );
+        }
+        render(<App />);
+        fireEvent.click(screen.getByTestId('open3'));
+        await flushMicrotasks();
+        fireEvent.touchStart(screen.getByTestId('out3'), { changedTouches: [t] });
+        await flushMicrotasks();
+        expect(child).toHaveBeenCalledTimes(1);
+        expect(parent).not.toHaveBeenCalled();
+      } finally {
+        delete (window.navigator as { product?: string }).product;
+      }
+    });
+
+    it('puts a layer opened by a later flushSync commit on top', () => {
+      const stack = createLayerStack();
+      const a = vi.fn();
+      const b = vi.fn();
+      function Layer({ id, cb }: { id: string; cb: () => void }) {
+        const { ref } = useTouchOutside(cb, { stack });
+        return <div ref={ref}>{id}</div>;
+      }
+      function App() {
+        const [first, setFirst] = useState(false);
+        const [second, setSecond] = useState(false);
+        return (
+          <div>
+            <button
+              data-testid="go"
+              onClick={() => {
+                flushSync(() => setFirst(true));
+                flushSync(() => setSecond(true));
+              }}
+            >
+              go
+            </button>
+            <div data-testid="outside4">outside</div>
+            {/* `second` renders before `first` in tree order but opens in a later commit */}
+            {second && <Layer id="second" cb={b} />}
+            {first && <Layer id="first" cb={a} />}
+          </div>
+        );
+      }
+      render(<App />);
+      fireEvent.click(screen.getByTestId('go'));
+      a.mockClear();
+      b.mockClear();
+      fireEvent.click(screen.getByTestId('outside4'));
+      expect(b).toHaveBeenCalledTimes(1);
+      expect(a).not.toHaveBeenCalled();
+
+    });
+
+    it('puts the later of two sibling layers mounted together on top', () => {
+      const s2 = createLayerStack();
+      const x = vi.fn();
+      const y = vi.fn();
+      function Siblings() {
+        const one = useTouchOutside(x, { stack: s2 });
+        const two = useTouchOutside(y, { stack: s2 });
+        return (
+          <div>
+            <div ref={one.ref}>one</div>
+            <div ref={two.ref}>two</div>
+            <div data-testid="outside5">o</div>
+          </div>
+        );
+      }
+      render(<Siblings />);
+      fireEvent.click(screen.getByTestId('outside5'));
+      expect(y).toHaveBeenCalledTimes(1);
+      expect(x).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('independent layer stacks', () => {
+    it('handle the same outside event independently (one top layer per stack)', () => {
+      const s1 = createLayerStack();
+      const s2 = createLayerStack();
+      const a = vi.fn();
+      const b = vi.fn();
+      const c = vi.fn();
+      function Layers() {
+        const one = useTouchOutside(a, { stack: s1, detectEscapeKey: true });
+        const two = useTouchOutside(b, { stack: s2, detectEscapeKey: true });
+        const three = useTouchOutside(c, { stack: true, detectEscapeKey: true });
+        return (
+          <div>
+            <div ref={one.ref}>one</div>
+            <div ref={two.ref}>two</div>
+            <div ref={three.ref}>three</div>
+            <div data-testid="outside6">o</div>
+          </div>
+        );
+      }
+      render(<Layers />);
+      fireEvent.click(screen.getByTestId('outside6'));
+      expect([a.mock.calls.length, b.mock.calls.length, c.mock.calls.length]).toEqual([1, 1, 1]);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect([a.mock.calls.length, b.mock.calls.length, c.mock.calls.length]).toEqual([2, 2, 2]);
+    });
+  });
+
+  describe('shared registry across module copies (ESM/CJS dual package)', () => {
+    it('a second copy of the module reuses the same defaultLayerStack', async () => {
+      vi.resetModules();
+      const copy = await import('./layerStack');
+      expect(copy.defaultLayerStack).toBe(defaultLayerStack);
+    });
+
+    it('never overwrites an incompatible value stored under the registry key', async () => {
+      const key = Symbol.for('react-touch-outside.registry.v1');
+      const holder = globalThis as unknown as Record<symbol, unknown>;
+      const original = Object.getOwnPropertyDescriptor(holder, key);
+      delete holder[key];
+      const foreign = { version: 1, defaultLayerStack: 'not a stack' };
+      holder[key] = foreign;
+      try {
+        vi.resetModules();
+        const copy = await import('./layerStack');
+        expect(holder[key]).toBe(foreign);
+        expect(copy.defaultLayerStack).not.toBe(defaultLayerStack);
+        expect(typeof copy.defaultLayerStack.push).toBe('function');
+      } finally {
+        delete holder[key];
+        if (original) {
+          Object.defineProperty(holder, key, original);
+        }
+      }
+    });
+  });
+});

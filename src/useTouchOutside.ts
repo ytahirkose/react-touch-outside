@@ -15,7 +15,17 @@ import type {
   UseTouchOutsideOptions,
   DismissableLayerReturn
 } from './types';
-import { resolveLayerStack, type LayerId, type LayerStack } from './layerStack';
+import {
+  isEventHandledByStack,
+  markEventHandledByStack,
+  nextLayerSeq,
+  pushLayerInRenderOrder,
+  removeCommitBatchEntry,
+  resolveLayerStack,
+  sharedRegistry,
+  type LayerId,
+  type LayerStack
+} from './layerStack';
 import {
   devWarn,
   isReactNative,
@@ -39,28 +49,11 @@ const TOUCH_CLICK_DEDUPE_WINDOW_MS = 500;
 export const TAP_MOVE_THRESHOLD_PX = 10;
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
-interface CommitPushEntry {
-  id: LayerId;
-  element: HTMLElement | null;
-}
-
-interface StackTouchRecord {
-  time: number;
-  /** Compatibility mouse event types already swallowed for this touch. */
-  dedupedTypes: Set<string>;
-  /** The swallowed events themselves, so every layer listener skips the same event. */
-  dedupedEvents: Set<Event>;
-}
-
 /** Mouse events browsers synthesize after a touch (`mousedown` → `mouseup` → `click`). */
 const COMPAT_MOUSE_EVENTS = new Set(['mousedown', 'mouseup', 'click']);
 const POINTER_LIKE_EVENTS = new Set(['pointerdown', 'mousedown', 'mouseup', 'click']);
 
-const commitBatches = new WeakMap<LayerStack, CommitPushEntry[]>();
-const handledLayerEvents = new WeakSet<Event>();
-const stackLastTouchDismissTime = new WeakMap<LayerStack, StackTouchRecord>();
-/** Per-stack liveness probes: a registered layer is "dormant" while its element is not mounted. */
-const layerLiveness = new WeakMap<LayerStack, Map<LayerId, () => boolean>>();
+const { layerLiveness, stackTouchRecords: stackLastTouchDismissTime } = sharedRegistry;
 
 /**
  * Whether `id` is the topmost *live* layer of `stack`. Layers registered by this library whose
@@ -87,52 +80,6 @@ function isEffectiveTop(stack: LayerStack, id: LayerId): boolean {
     }
   }
   return size - depth === dormantAbove;
-}
-
-function removeBatchEntry(stack: LayerStack, id: LayerId): void {
-  const batch = commitBatches.get(stack);
-  if (!batch) {
-    return;
-  }
-  const idx = batch.findIndex((entry) => entry.id === id);
-  if (idx !== -1) {
-    batch.splice(idx, 1);
-  }
-}
-
-function pushLayerOrdered(stack: LayerStack, id: LayerId, element: HTMLElement | null): void {
-  let batch = commitBatches.get(stack);
-  if (!batch) {
-    batch = [];
-    commitBatches.set(stack, batch);
-    Promise.resolve().then(() => {
-      commitBatches.delete(stack);
-    });
-  }
-
-  removeBatchEntry(stack, id);
-  stack.push(id);
-  batch.push({ id, element });
-
-  // React runs child layout effects before parent layout effects on simultaneous mounts.
-  // Keep descendant DOM layers above ancestor layers mounted in the same synchronous commit.
-  if (element) {
-    const descendantEntries = batch
-      .filter(
-        (entry) =>
-          entry.id !== id &&
-          entry.element !== null &&
-          entry.element !== element &&
-          stack.getDepth(entry.id) > 0 &&
-          containsElement(element, entry.element)
-      )
-      .sort((a, b) => stack.getDepth(a.id) - stack.getDepth(b.id));
-
-    for (const entry of descendantEntries) {
-      stack.remove(entry.id);
-      stack.push(entry.id);
-    }
-  }
 }
 
 interface InternalLayeredOptions<T extends HTMLElement = HTMLDivElement> extends TouchOutsideOptions {
@@ -174,6 +121,10 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   const elementRef = (externalRef ?? internalRef) as RefObject<T | null>;
 
   const [layerId] = useState<symbol>(() => Symbol('touch-outside-layer'));
+  // Render order of the render that (re-)enabled this layer. Renders are pre-order (parents before
+  // children), so this orders layers pushed in the same commit; a layer enabled in a later render
+  // always gets a larger number. StrictMode / aborted renders only skip numbers.
+  const layerSeq = useMemo(() => nextLayerSeq(), [enabled, activeStack]);
 
   const [, setStackTick] = useState(0);
   const [interactionState, setInteractionState] = useState({
@@ -260,7 +211,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     }
     registry.set(layerId, () => elementRef.current != null);
 
-    pushLayerOrdered(activeStack, layerId, elementRef.current);
+    pushLayerInRenderOrder(activeStack, { id: layerId, seq: layerSeq, element: elementRef.current });
     if (trackStackState && !activeStack.subscribe) {
       setStackTick((t) => t + 1);
     }
@@ -268,10 +219,10 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     return () => {
       unsubscribe?.();
       layerLiveness.get(activeStack)?.delete(layerId);
-      removeBatchEntry(activeStack, layerId);
+      removeCommitBatchEntry(activeStack, layerId);
       activeStack.remove(layerId);
     };
-  }, [enabled, activeStack, trackStackState, layerId, elementRef]);
+  }, [enabled, activeStack, trackStackState, layerId, layerSeq, elementRef]);
 
   // Cancel pending debounced execution on unmount or when disabled/reconfigured
   useEffect(() => {
@@ -369,13 +320,13 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       if (isOutside) {
         if (currentStack) {
-          if (handledLayerEvents.has(event) || !isEffectiveTop(currentStack, layerId)) {
+          if (isEventHandledByStack(currentStack, event) || !isEffectiveTop(currentStack, layerId)) {
             return;
           }
           // Mark the event as handled so lower layers sharing this stack skip it. We intentionally
           // do NOT call stopImmediatePropagation(): other (unrelated) listeners on the window must
           // still receive the event. Use the `stopPropagation` option to opt into stopping it.
-          handledLayerEvents.add(event);
+          markEventHandledByStack(currentStack, event);
           if (isTouchEvent) {
             stackLastTouchDismissTime.set(currentStack, {
               time: Date.now(),
@@ -618,10 +569,10 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       const currentStack = activeStackRef.current;
       if (currentStack) {
-        if (handledLayerEvents.has(event) || !isEffectiveTop(currentStack, layerId)) {
+        if (isEventHandledByStack(currentStack, event) || !isEffectiveTop(currentStack, layerId)) {
           return;
         }
-        handledLayerEvents.add(event);
+        markEventHandledByStack(currentStack, event);
       }
 
       setInteractionState((prev) =>
@@ -673,10 +624,10 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       const currentStack = activeStackRef.current;
       if (currentStack) {
-        if (handledLayerEvents.has(event) || !isEffectiveTop(currentStack, layerId)) {
+        if (isEventHandledByStack(currentStack, event) || !isEffectiveTop(currentStack, layerId)) {
           return;
         }
-        handledLayerEvents.add(event);
+        markEventHandledByStack(currentStack, event);
       }
 
       setInteractionState((prev) =>
@@ -745,10 +696,10 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
       const currentStack = activeStackRef.current;
       if (currentStack) {
-        if (handledLayerEvents.has(event) || !isEffectiveTop(currentStack, layerId)) {
+        if (isEventHandledByStack(currentStack, event) || !isEffectiveTop(currentStack, layerId)) {
           return;
         }
-        handledLayerEvents.add(event);
+        markEventHandledByStack(currentStack, event);
       }
 
       setInteractionState((prev) =>

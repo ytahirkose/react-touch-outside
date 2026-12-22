@@ -8,7 +8,14 @@ import React, {
   useRef,
   useState
 } from 'react';
-import { resolveLayerStack, type LayerId, type LayerStack } from './layerStack';
+import {
+  nextLayerSeq,
+  pushLayerInRenderOrder,
+  removeCommitBatchEntry,
+  resolveLayerStack,
+  type LayerId,
+  type LayerStack
+} from './layerStack';
 import { debounce, devWarn, isReactNative } from './utils';
 import { useTouchOutside } from './useTouchOutside';
 import type {
@@ -57,43 +64,6 @@ const TouchOutsideContext = createContext<TouchOutsideRegistry | null>(null);
 
 /** Chain of enclosing TouchOutsideNative layer ids (outermost first). */
 export const NativeLayerAncestorsContext = createContext<readonly LayerId[]>([]);
-
-interface NativeBatchEntry {
-  id: LayerId;
-  ancestors: readonly LayerId[];
-}
-const nativeCommitBatches = new WeakMap<LayerStack, NativeBatchEntry[]>();
-
-// React runs child layout effects before parent ones on a simultaneous mount. Re-push nested
-// layers registered in the same commit so descendants stay above their ancestors.
-function pushNativeLayerOrdered(stack: LayerStack, id: LayerId, ancestors: readonly LayerId[]) {
-  let batch = nativeCommitBatches.get(stack);
-  if (!batch) {
-    batch = [];
-    nativeCommitBatches.set(stack, batch);
-    Promise.resolve().then(() => {
-      nativeCommitBatches.delete(stack);
-    });
-  }
-  removeNativeBatchEntry(stack, id);
-  stack.push(id);
-  batch.push({ id, ancestors });
-  const descendants = batch
-    .filter((entry) => entry.id !== id && entry.ancestors.includes(id) && stack.getDepth(entry.id) > 0)
-    .sort((a, b) => stack.getDepth(a.id) - stack.getDepth(b.id));
-  for (const entry of descendants) {
-    stack.remove(entry.id);
-    stack.push(entry.id);
-  }
-}
-
-function removeNativeBatchEntry(stack: LayerStack, id: LayerId) {
-  const batch = nativeCommitBatches.get(stack);
-  const idx = batch ? batch.findIndex((entry) => entry.id === id) : -1;
-  if (batch && idx !== -1) {
-    batch.splice(idx, 1);
-  }
-}
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
@@ -314,6 +284,8 @@ export function useNativeLayer(
   const [state, setState] = useState({ isInside: false, isOutside: false });
 
   const activeStack = resolveLayerStack(stack);
+  // See useTouchOutside: render order of the render that (re-)enabled this layer.
+  const seq = useMemo(() => nextLayerSeq(), [enabled, activeStack]);
 
   const callbackRef = useRef(callback);
   const onOutsideRef = useRef(onOutside);
@@ -357,12 +329,12 @@ export function useNativeLayer(
     if (!enabled || !activeStack) {
       return;
     }
-    pushNativeLayerOrdered(activeStack, id, ancestors);
+    pushLayerInRenderOrder(activeStack, { id, seq, ancestors });
     return () => {
-      removeNativeBatchEntry(activeStack, id);
+      removeCommitBatchEntry(activeStack, id);
       activeStack.remove(id);
     };
-  }, [enabled, activeStack, id, ancestors]);
+  }, [enabled, activeStack, id, seq, ancestors]);
 
   useEffect(() => {
     if (!registry) {

@@ -469,7 +469,8 @@ interface LayerStack {
 declare function createLayerStack(): LayerStack;
 /**
  * Shared global layer stack used when `stack: true` is passed to `useTouchOutside`,
- * `TouchOutside`, or `useDismissableLayer`.
+ * `TouchOutside`, or `useDismissableLayer`. Shared by the ESM and CJS builds (and by other
+ * installed 1.8+ copies) through a versioned `globalThis` registry.
  */
 declare const defaultLayerStack: LayerStack;
 

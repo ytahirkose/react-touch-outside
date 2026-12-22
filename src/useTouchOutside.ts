@@ -164,7 +164,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
   const tapMoveThresholdRef = useRef(TAP_MOVE_THRESHOLD_PX);
   const pressStartedInsideRef = useRef(false);
   /** Where the current pointer/mouse press started (`null` when no press is being tracked). */
-  const pressOriginRef = useRef<'inside' | 'outside' | null>(null);
+  const pressOriginRef = useRef<'inside' | 'outside' | 'covered' | null>(null);
   const pressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tracksClickRef = useRef(false);
   const tapStartRef = useRef<{ x: number; y: number; valid: boolean; inside: boolean } | null>(null);
@@ -520,7 +520,17 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       const element = elementRef.current;
       const inside = Boolean(element && isEventTargetWithin(element, event.target, event));
       pressStartedInsideRef.current = inside;
-      pressOriginRef.current = element ? (inside ? 'inside' : 'outside') : null;
+      // 'outside' only counts while this layer is the top layer of its stack: a press inside a
+      // stacked child must not dismiss the parent when the child closes itself on click.
+      const stackAtPress = activeStackRef.current;
+      const topAtPress = !stackAtPress || isEffectiveTop(stackAtPress, layerId);
+      pressOriginRef.current = !element
+        ? null
+        : inside
+          ? 'inside'
+          : topAtPress
+            ? 'outside'
+            : 'covered';
     };
 
     const handlePressEnd = () => {
@@ -586,6 +596,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     elementRef,
     enabled,
     eventKey,
+    layerId,
     capture,
     stopPropagation,
     handleInteraction,

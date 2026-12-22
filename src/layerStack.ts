@@ -228,7 +228,7 @@ export function markEventHandledByStack(stack: LayerStack, event: Event): void {
   handled.add(event);
 }
 
-/** @internal Next render-order sequence number (call from a `useState` initializer). */
+/** @internal Next render-order sequence number (call from `useMemo` keyed on `enabled` + stack). */
 export function nextLayerSeq(): number {
   sharedRegistry.seq.value += 1;
   return sharedRegistry.seq.value;
@@ -279,42 +279,44 @@ export function pushLayerInRenderOrder(stack: LayerStack, entry: CommitBatchEntr
 
   removeCommitBatchEntry(stack, entry.id);
   stack.push(entry.id);
-  batch.push(entry);
 
-  const live = batch.filter((item) => stack.getDepth(item.id) > 0);
-  if (live.length < 2) {
-    return;
-  }
-
-  const desired = [...live].sort((a, b) => a.seq - b.seq);
-  // Ancestors must sit below descendants even if render order says otherwise
-  // (e.g. two hooks in one component declared child-first).
-  for (let guard = 0; guard < desired.length * desired.length; guard += 1) {
-    let moved = false;
-    for (let i = 0; i < desired.length && !moved; i += 1) {
-      for (let j = i + 1; j < desired.length; j += 1) {
-        if (isAncestorEntry(desired[j], desired[i])) {
-          const [ancestor] = desired.splice(j, 1);
-          desired.splice(i, 0, ancestor);
-          moved = true;
-          break;
-        }
-      }
-    }
-    if (!moved) {
+  // `batch` is kept in stack order (bottom → top): every entry is pushed through here and
+  // re-pushed in batch order. Insert the new entry below the first entry it must sit under —
+  // one linear scan, so mounting many layers in one commit stays O(n²) overall.
+  let insertAt = -1;
+  for (let i = 0; i < batch.length; i += 1) {
+    if (belongsBelow(entry, batch[i])) {
+      insertAt = i;
       break;
     }
   }
-
-  const current = [...live].sort((a, b) => stack.getDepth(a.id) - stack.getDepth(b.id));
-  const firstMismatch = desired.findIndex((item, index) => item !== current[index]);
-  if (firstMismatch === -1) {
+  if (insertAt === -1) {
+    batch.push(entry);
     return;
   }
-  for (const item of desired.slice(firstMismatch)) {
-    stack.remove(item.id);
-    stack.push(item.id);
+  batch.splice(insertAt, 0, entry);
+  for (let i = insertAt + 1; i < batch.length; i += 1) {
+    const item = batch[i];
+    // Never resurrect a layer that was removed from the stack by other means.
+    if (stack.getDepth(item.id) > 0) {
+      stack.remove(item.id);
+      stack.push(item.id);
+    }
   }
+}
+
+/**
+ * Whether `a` must sit below `b`: ancestors (DOM or native) below their descendants, otherwise
+ * render order (parents render before children, portaled ones included).
+ */
+function belongsBelow(a: CommitBatchEntry, b: CommitBatchEntry): boolean {
+  if (isAncestorEntry(a, b)) {
+    return true;
+  }
+  if (isAncestorEntry(b, a)) {
+    return false;
+  }
+  return a.seq < b.seq;
 }
 
 /** @internal Resolves the `stack` option to a concrete `LayerStack` or `null`. */

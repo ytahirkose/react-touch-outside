@@ -113,6 +113,29 @@ describe('v1.8.0 fixes', () => {
   });
 
   describe('layers mounted in the same commit are stacked in render order', () => {
+    it('mounts many sibling layers in one commit in linear-ish time and in sibling order', () => {
+      const stack = createLayerStack();
+      const handlers = Array.from({ length: 400 }, () => vi.fn());
+      function Row({ index }: { index: number }) {
+        const { ref } = useTouchOutside(handlers[index], { stack });
+        return <div ref={ref}>row {index}</div>;
+      }
+      const start = performance.now();
+      const { unmount } = render(
+        <div>
+          {handlers.map((_, index) => (
+            <Row key={index} index={index} />
+          ))}
+        </div>
+      );
+      // Was ~9.5 s with a full re-sort on every push; ~0.2 s with the incremental insert.
+      expect(performance.now() - start).toBeLessThan(3000);
+      fireEvent.click(document.body);
+      expect(handlers[399]).toHaveBeenCalledTimes(1);
+      expect(handlers.slice(0, 399).every((fn) => fn.mock.calls.length === 0)).toBe(true);
+      unmount();
+    });
+
     it('keeps a portaled child hook above its parent (click inside child, Escape)', async () => {
       const parent = vi.fn();
       const child = vi.fn();
@@ -399,6 +422,51 @@ describe('v1.8.0 fixes', () => {
       fireEvent.mouseUp(outside);
       fireEvent.click(outside);
       expect(cb).not.toHaveBeenCalled();
+    });
+
+    it('does not dismiss the parent when an item of a stacked child closes the child on click', () => {
+      const parent = vi.fn();
+      const stack = createLayerStack();
+      function Child({ onPick }: { onPick: () => void }) {
+        const { ref } = useTouchOutside(() => {}, { stack });
+        return createPortal(
+          <div ref={ref}>
+            <button
+              data-testid="pick"
+              ref={(node) => {
+                // A native listener + flushSync emulates the browser: React commits the close
+                // before the window listener sees the click.
+                if (node && !node.dataset.bound) {
+                  node.dataset.bound = '1';
+                  node.addEventListener('click', () => flushSync(onPick));
+                }
+              }}
+            >
+              pick
+            </button>
+          </div>,
+          document.body
+        );
+      }
+      function Parent() {
+        const [childOpen, setChildOpen] = useState(true);
+        const { ref } = useTouchOutside(parent, { stack });
+        return (
+          <div ref={ref}>
+            parent
+            {childOpen && <Child onPick={() => setChildOpen(false)} />}
+          </div>
+        );
+      }
+      render(<Parent />);
+      const pick = screen.getByTestId('pick');
+      fireEvent.pointerDown(pick);
+      fireEvent.mouseDown(pick);
+      fireEvent.pointerUp(pick);
+      fireEvent.mouseUp(pick);
+      fireEvent.click(pick);
+      expect(screen.queryByTestId('pick')).toBeNull();
+      expect(parent).not.toHaveBeenCalled();
     });
 
     it('keeps drag behaviour: inside→outside never dismisses, outside→inside dismisses', () => {

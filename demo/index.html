@@ -729,28 +729,31 @@
 
       const portalStack = createLayerStack();
 
-      function PortaledChild({ addLog }) {
+      function PortaledChild({ addLog, onClose }) {
         const { ref } = useTouchOutside(
-          () => addLog('warn', 'Portal demo: child (portaled) layer dismissed'),
+          () => { addLog('warn', 'Portal demo: child (portaled) layer dismissed'); onClose(); },
           { stack: portalStack, detectEscapeKey: true, ignoreSelector: '[data-portal-trigger]' }
         );
         return createPortal(
           h('div', { ref, 'data-outside-ignore': 'true', className: 'monitored-card', style: { position: 'fixed', right: '24px', bottom: '24px', zIndex: 50, maxWidth: '220px' } },
             h('strong', null, 'Portaled child'),
-            h('p', { style: { fontSize: '0.8rem', color: 'var(--muted)' } }, 'Rendered into document.body. Click here: the parent stays open.')
+            h('p', { style: { fontSize: '0.8rem', color: 'var(--muted)' } }, 'Rendered into document.body. Clicks here keep both open; Escape or an outside click closes this child first, then the parent.')
           ),
           document.body
         );
       }
 
       function PortaledParent({ addLog, onClose }) {
+        const [childOpen, setChildOpen] = useState(true);
         const { ref } = useTouchOutside(
           () => { addLog('danger', 'Portal demo: parent layer dismissed'); onClose(); },
           { stack: portalStack, detectEscapeKey: true, ignoreSelector: '[data-portal-trigger]' }
         );
         return h('div', { ref, className: 'monitored-card' },
           h('strong', null, 'Parent layer'),
-          h(PortaledChild, { addLog })
+          childOpen
+            ? h(PortaledChild, { addLog, onClose: () => setChildOpen(false) })
+            : h('button', { className: 'btn', style: { marginTop: '8px' }, onClick: () => setChildOpen(true) }, 'Reopen child')
         );
       }
 

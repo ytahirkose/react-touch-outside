@@ -739,6 +739,32 @@ describe('v1.8.0 fixes', () => {
     });
   });
 
+  describe('shared registry robustness', () => {
+    it('falls back to a private registry when the key has a throwing getter', async () => {
+      const key = Symbol.for('react-touch-outside.registry.v1');
+      const holder = globalThis as unknown as Record<symbol, unknown>;
+      const original = Object.getOwnPropertyDescriptor(holder, key);
+      delete holder[key];
+      Object.defineProperty(holder, key, {
+        configurable: true,
+        get() {
+          throw new Error('boom');
+        }
+      });
+      try {
+        vi.resetModules();
+        const copy = await import('./layerStack');
+        expect(copy.defaultLayerStack).not.toBe(defaultLayerStack);
+        expect(copy.defaultLayerStack.size()).toBe(0);
+      } finally {
+        delete holder[key];
+        if (original) {
+          Object.defineProperty(holder, key, original);
+        }
+      }
+    });
+  });
+
   describe('new opt-in features', () => {
     it('accepts any Element (e.g. SVG) as the monitored element', () => {
       const cb = vi.fn();
@@ -790,6 +816,26 @@ describe('v1.8.0 fixes', () => {
       expect(fallback).not.toHaveBeenCalled();
     });
 
+    it('does not warn when the `as` component attaches its DOM element after mount', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const Late = React.forwardRef<HTMLDivElement, { children?: React.ReactNode }>(
+        function Late({ children }, ref) {
+          const [ready, setReady] = useState(false);
+          React.useEffect(() => setReady(true), []);
+          return ready ? <div ref={ref}>{children}</div> : null;
+        }
+      );
+      render(
+        <TouchOutside as={Late} onOutside={() => {}}>
+          late
+        </TouchOutside>
+      );
+      fireEvent.pointerDown(document.body);
+      expect(warn.mock.calls.filter((call) => String(call[0]).includes('<TouchOutside>'))).toHaveLength(
+        0
+      );
+    });
+
     it('warns once in development when <TouchOutside as={...}> cannot attach its ref', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       function NoRef({ children }: { children?: React.ReactNode }) {
@@ -801,8 +847,12 @@ describe('v1.8.0 fixes', () => {
         </TouchOutside>
       );
       render(<TouchOutside onOutside={() => {}}>fine</TouchOutside>);
-      const calls = warn.mock.calls.filter((call) => String(call[0]).includes('could not attach'));
-      expect(calls).toHaveLength(1);
+      const matching = () =>
+        warn.mock.calls.filter((call) => String(call[0]).includes('has no DOM element attached'));
+      expect(matching()).toHaveLength(0); // checked at the first interaction, not at mount
+      fireEvent.pointerDown(document.body);
+      fireEvent.pointerDown(document.body);
+      expect(matching()).toHaveLength(1);
     });
   });
 });

@@ -454,11 +454,15 @@ export function removeEventListener(
 
 const warned = new Set<string>();
 /** @internal Development-only, de-duplicated console warning. */
-export function devWarn(key: string, message: string): void {
+/** Whether development-only checks should run (`process.env.NODE_ENV !== 'production'`). */
+export function isDevelopment(): boolean {
   const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
     ?.env;
-  const isDev = !env || env.NODE_ENV !== 'production';
-  if (!isDev || warned.has(key)) {
+  return !env || env.NODE_ENV !== 'production';
+}
+
+export function devWarn(key: string, message: string): void {
+  if (!isDevelopment() || warned.has(key)) {
     return;
   }
   warned.add(key);

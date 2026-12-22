@@ -177,7 +177,9 @@ export interface StackTouchRecord {
  * @internal State shared by every copy of this package loaded in one JavaScript realm (ESM and
  * CJS builds, or two installed versions), so they coordinate on the same `defaultLayerStack`
  * and see the same handled events. The key is versioned: `v1` is a cross-version contract, so
- * fields may only be added (never renamed or re-typed) while the key stays `v1`.
+ * fields may only be added (never renamed or re-typed) while the key stays `v1`. A newer copy
+ * must not require an added field in `isSharedRegistry` (an older copy may have created the
+ * registry): it adds a missing field lazily to the existing object instead.
  */
 export interface SharedRegistry {
   version: 1;
@@ -235,9 +237,15 @@ function createSharedRegistry(): SharedRegistry {
 
 function resolveSharedRegistry(): SharedRegistry {
   const holder = (typeof globalThis === 'object' ? globalThis : {}) as Record<symbol, unknown>;
-  const existing = holder[REGISTRY_KEY];
-  if (isSharedRegistry(existing)) {
-    return existing;
+  let existing: unknown;
+  try {
+    existing = holder[REGISTRY_KEY];
+    if (isSharedRegistry(existing)) {
+      return existing;
+    }
+  } catch {
+    // A throwing getter / Proxy under the key: never let it break module evaluation.
+    return createSharedRegistry();
   }
   const registry = createSharedRegistry();
   if (existing === undefined) {

@@ -8,7 +8,7 @@ import React, {
 } from 'react';
 import { useTouchOutside } from './useTouchOutside';
 import { NativeLayerAncestorsContext, useNativeLayer } from './native';
-import { devWarn, isReactNative } from './utils';
+import { devWarn, isDevelopment, isReactNative } from './utils';
 
 function mergeRefs<T>(
   own: { current: T | null },
@@ -34,6 +34,8 @@ import type { TouchOutsideProps, TouchOutsideRef, TouchOutsideNativeProps } from
 /**
  * Development-only: the wrapper element must receive our ref, otherwise nothing is detected.
  * Happens with `as={Component}` when the component does not forward its ref to a DOM element.
+ * Checked at the first user interaction (not at mount), so components that attach their DOM
+ * later (lazy / Suspense inside `as`) do not trigger it.
  */
 function useWarnIfRefNotAttached(
   elementRef: { current: unknown },
@@ -41,14 +43,28 @@ function useWarnIfRefNotAttached(
   componentName: string
 ): void {
   useEffect(() => {
-    if (enabled && elementRef.current == null) {
-      devWarn(
-        `unattached-ref:${componentName}`,
-        `<${componentName}> could not attach its ref to a DOM element, so outside interactions ` +
-          'are not detected. When using `as={Component}`, the component must forward its ref ' +
-          '(forwardRef, or the `ref` prop in React 19) to a DOM element.'
-      );
+    if (!enabled || elementRef.current != null || !isDevelopment() || typeof window === 'undefined') {
+      return;
     }
+    const check = () => {
+      cleanup();
+      if (elementRef.current == null) {
+        devWarn(
+          `unattached-ref:${componentName}`,
+          `<${componentName}> has no DOM element attached, so outside interactions are not ` +
+            'detected. When using `as={Component}`, the component must forward its ref ' +
+            '(forwardRef, or the `ref` prop in React 19) to a DOM element. If it intentionally ' +
+            'renders nothing, pass `enabled={false}` while it is hidden.'
+        );
+      }
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointerdown', check, true);
+      window.removeEventListener('keydown', check, true);
+    };
+    window.addEventListener('pointerdown', check, true);
+    window.addEventListener('keydown', check, true);
+    return cleanup;
   }, [elementRef, enabled, componentName]);
 }
 

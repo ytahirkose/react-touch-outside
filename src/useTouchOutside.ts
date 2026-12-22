@@ -127,6 +127,11 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   const layerSeq = useMemo(() => nextLayerSeq(), [enabled, activeStack]);
 
   const [, setStackTick] = useState(0);
+  // Last stack position this layer rendered with: stack notifications only re-render the layer
+  // when its own depth / top-layer state actually changed.
+  const renderedStackStateRef = useRef<{ depth: number; isTopLayer: boolean } | null>(null);
+  const previousStackRef = useRef<LayerStack | null>(null);
+  const stackIdentityChangesRef = useRef(0);
   const [interactionState, setInteractionState] = useState({
     isInside: false,
     isOutside: false
@@ -200,8 +205,28 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       return;
     }
 
+    // A stack re-created on consecutive renders (inline `createLayerStack()`) must not trigger
+    // a re-render from this layer's own push, or every render would create a new stack again.
+    const previousStack = previousStackRef.current;
+    const unstableStack =
+      previousStack !== null &&
+      previousStack !== activeStack &&
+      stackIdentityChangesRef.current >= 1;
+    let selfPush = false;
     const unsubscribe = trackStackState
-      ? activeStack.subscribe?.(() => setStackTick((t) => t + 1))
+      ? activeStack.subscribe?.(() => {
+          if (selfPush && unstableStack) {
+            return;
+          }
+          const rendered = renderedStackStateRef.current;
+          if (
+            !rendered ||
+            rendered.depth !== activeStack.getDepth(layerId) ||
+            rendered.isTopLayer !== isEffectiveTop(activeStack, layerId)
+          ) {
+            setStackTick((t) => t + 1);
+          }
+        })
       : undefined;
 
     let registry = layerLiveness.get(activeStack);
@@ -211,8 +236,10 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     }
     registry.set(layerId, () => elementRef.current != null);
 
+    selfPush = true;
     pushLayerInRenderOrder(activeStack, { id: layerId, seq: layerSeq, element: elementRef.current });
-    if (trackStackState && !activeStack.subscribe) {
+    selfPush = false;
+    if (trackStackState && !activeStack.subscribe && !unstableStack) {
       setStackTick((t) => t + 1);
     }
 
@@ -733,6 +760,27 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
 
   const depth = enabled && activeStack ? activeStack.getDepth(layerId) : 0;
   const isTopLayer = enabled && activeStack ? isEffectiveTop(activeStack, layerId) : false;
+
+  useIsomorphicLayoutEffect(() => {
+    renderedStackStateRef.current = { depth, isTopLayer };
+
+    // A `stack` object re-created on every render (e.g. `stack: createLayerStack()` inline)
+    // re-registers the layer each render and can never coordinate with other layers.
+    const previous = previousStackRef.current;
+    previousStackRef.current = activeStack;
+    if (activeStack && previous && previous !== activeStack) {
+      stackIdentityChangesRef.current += 1;
+      if (stackIdentityChangesRef.current >= 2) {
+        devWarn(
+          'unstable-stack',
+          'The `stack` option received a new LayerStack on consecutive renders. Create stacks once ' +
+            '(module scope or `useState(() => createLayerStack())`), not inline during render.'
+        );
+      }
+    } else {
+      stackIdentityChangesRef.current = 0;
+    }
+  });
 
   return {
     ref: elementRef,

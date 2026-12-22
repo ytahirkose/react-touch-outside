@@ -5,6 +5,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { isElementIgnored, isBranchTarget, BRANCH_ATTRIBUTE } from './utils';
 import {
   useTouchOutside,
+  useDismissableLayer,
   useTouchOutsideNative,
   TouchOutside,
   TouchOutsideProvider,
@@ -289,6 +290,56 @@ describe('v1.8.0 fixes', () => {
       fireEvent.click(screen.getByTestId('outside5'));
       expect(y).toHaveBeenCalledTimes(1);
       expect(x).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('unstable `stack` objects', () => {
+    it('an inline createLayerStack() does not loop forever and warns once', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let renders = 0;
+      function Inline({ tick }: { tick: number }) {
+        renders += 1;
+        const ref = React.useRef<HTMLDivElement>(null);
+        const { depth } = useDismissableLayer(ref, () => {}, { stack: createLayerStack() });
+        return (
+          <div ref={ref}>
+            {tick}:{depth}
+          </div>
+        );
+      }
+      const { rerender } = render(<Inline tick={0} />);
+      rerender(<Inline tick={1} />);
+      rerender(<Inline tick={2} />);
+      rerender(<Inline tick={3} />);
+      expect(renders).toBeLessThan(20);
+      const unstable = warn.mock.calls.filter((call) => String(call[0]).includes('new LayerStack'));
+      expect(unstable).toHaveLength(1);
+    });
+
+    it('stable stacks re-render a layer only when its own position changes', () => {
+      const stack = createLayerStack();
+      let parentRenders = 0;
+      function Parent({ children }: { children?: React.ReactNode }) {
+        parentRenders += 1;
+        const ref = React.useRef<HTMLDivElement>(null);
+        useDismissableLayer(ref, () => {}, { stack });
+        return <div ref={ref}>{children}</div>;
+      }
+      const { rerender } = render(<Parent />);
+      const before = parentRenders;
+      // Unrelated ids pushed above and removed: depth stays 1, top flips → exactly 2 re-renders.
+      act(() => {
+        stack.push('foreign-a');
+      });
+      act(() => {
+        stack.push('foreign-b');
+      });
+      act(() => {
+        stack.remove('foreign-b');
+        stack.remove('foreign-a');
+      });
+      expect(parentRenders - before).toBe(2);
+      rerender(<Parent />);
     });
   });
 

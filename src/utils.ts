@@ -145,19 +145,36 @@ export function containsElement(
   return false;
 }
 
-function safeElementMatchesSelector(node: unknown, selector: string): boolean {
+const INVALID_SELECTOR = 2;
+
+/** 1 = matches, 0 = no match, 2 = invalid selector (warned once). `closest` also checks ancestors. */
+function matchSelector(node: unknown, selector: string, withAncestors: boolean): 0 | 1 | 2 {
   if (!isDomElement(node)) {
-    return false;
+    return 0;
   }
   try {
-    return node.matches(selector) || Boolean(node.closest(selector));
+    return node.matches(selector) || (withAncestors && Boolean(node.closest(selector))) ? 1 : 0;
   } catch {
     devWarn(
       `invalid-selector:${selector}`,
       `ignoreSelector ${JSON.stringify(selector)} is not a valid CSS selector and is ignored.`
     );
-    return false;
+    return INVALID_SELECTOR;
   }
+}
+
+/**
+ * Returns the event's composed path when it is usable for `target` (non-empty and containing
+ * `target`), otherwise `null`. The path is frozen at dispatch time, so it still describes nodes
+ * removed while the event was being dispatched. Callers that pass a target that is not the
+ * event's own target (e.g. the focused `<iframe>` for a window `blur`) get `null`.
+ */
+function getUsablePath(target: EventTarget | null, event?: Event): EventTarget[] | null {
+  if (!event || typeof event.composedPath !== 'function' || !target) {
+    return null;
+  }
+  const path = event.composedPath();
+  return path.length > 0 && path.includes(target) ? path : null;
 }
 
 function matchesSelectorWithShadowFallback(
@@ -165,38 +182,39 @@ function matchesSelectorWithShadowFallback(
   selector: string,
   event?: Event
 ): boolean {
-  if (safeElementMatchesSelector(target, selector)) {
-    return true;
-  }
-
-  if (event && typeof event.composedPath === 'function') {
-    for (const node of event.composedPath()) {
-      if (safeElementMatchesSelector(node, selector)) {
-        return true;
+  // Fast path: the composed path already lists every ancestor (across open shadow roots),
+  // so a single `matches()` per node is enough (no O(depth²) `closest()` walks).
+  const path = getUsablePath(target, event);
+  if (path) {
+    for (const node of path) {
+      const result = matchSelector(node, selector, false);
+      if (result !== 0) {
+        return result === 1;
       }
     }
+    return false;
   }
 
   if (!isDomNode(target)) {
     return false;
   }
 
-  if (target.parentElement && safeElementMatchesSelector(target.parentElement, selector)) {
-    return true;
+  const first = matchSelector(isDomElement(target) ? target : target.parentElement, selector, true);
+  if (first !== 0) {
+    return first === 1;
   }
 
   let current: Node | null = getShadowHost(target);
-  if (!current) {
-    return false;
-  }
   const visited = new Set<Node>();
   while (current && !visited.has(current)) {
     visited.add(current);
-    if (safeElementMatchesSelector(current, selector)) {
-      return true;
-    }
-    if (current.parentElement && safeElementMatchesSelector(current.parentElement, selector)) {
-      return true;
+    const result = matchSelector(
+      isDomElement(current) ? current : current.parentElement,
+      selector,
+      true
+    );
+    if (result !== 0) {
+      return result === 1;
     }
     current = getShadowHost(current);
   }
@@ -228,17 +246,15 @@ function getBranchAttributeState(node: unknown): boolean | null {
 }
 
 function matchesBranchAttribute(target: EventTarget | null, event?: Event): boolean {
-  if (event && typeof event.composedPath === 'function') {
-    const path = event.composedPath();
-    if (path.length > 0) {
-      for (const node of path) {
-        const state = getBranchAttributeState(node);
-        if (state !== null) {
-          return state;
-        }
+  const path = getUsablePath(target, event);
+  if (path) {
+    for (const node of path) {
+      const state = getBranchAttributeState(node);
+      if (state !== null) {
+        return state;
       }
-      return false;
     }
+    return false;
   }
 
   let current: Node | null = isDomNode(target) ? target : null;

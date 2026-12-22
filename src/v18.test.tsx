@@ -739,6 +739,25 @@ describe('v1.8.0 fixes', () => {
     });
   });
 
+  describe('development warnings', () => {
+    it('are silent in production and logged in development', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const env = process.env as Record<string, string | undefined>;
+      const original = env.NODE_ENV;
+      const el = attach(document.createElement('div'));
+      try {
+        env.NODE_ENV = 'production';
+        isElementIgnored(el, [], '[[prod-only-invalid');
+        expect(warn).not.toHaveBeenCalled();
+        env.NODE_ENV = 'development';
+        isElementIgnored(el, [], '[[dev-only-invalid');
+        expect(warn).toHaveBeenCalledTimes(1);
+      } finally {
+        env.NODE_ENV = original;
+      }
+    });
+  });
+
   describe('shared registry robustness', () => {
     it('falls back to a private registry when the key has a throwing getter', async () => {
       const key = Symbol.for('react-touch-outside.registry.v1');

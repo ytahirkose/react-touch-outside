@@ -155,10 +155,16 @@ function matchSelector(node: unknown, selector: string, withAncestors: boolean):
   try {
     return node.matches(selector) || (withAncestors && Boolean(node.closest(selector))) ? 1 : 0;
   } catch {
-    devWarn(
-      `invalid-selector:${selector}`,
-      `ignoreSelector ${JSON.stringify(selector)} is not a valid CSS selector and is ignored.`
-    );
+    if (
+      typeof process !== 'undefined' &&
+      process.env.NODE_ENV !== 'production' &&
+      isDev()
+    ) {
+      devWarn(
+        `invalid-selector:${selector}`,
+        `ignoreSelector ${JSON.stringify(selector)} is not a valid CSS selector and is ignored.`
+      );
+    }
     return INVALID_SELECTOR;
   }
 }
@@ -453,16 +459,26 @@ export function removeEventListener(
 }
 
 const warned = new Set<string>();
-/** @internal Development-only, de-duplicated console warning. */
-/** Whether development-only checks should run (`process.env.NODE_ENV !== 'production'`). */
-export function isDevelopment(): boolean {
-  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
-    ?.env;
-  return !env || env.NODE_ENV !== 'production';
+// Bundlers replace `process.env.NODE_ENV`; the `typeof` checks keep unbundled ESM silent.
+declare const process: { env: { NODE_ENV?: string } };
+
+/**
+ * Whether development-only checks run. Reads the literal `process.env.NODE_ENV` so bundlers
+ * replace it; without `process` (unbundled browser ESM) it is treated as production (silent).
+ * Warning sites are written as `typeof process !== 'undefined' && process.env.NODE_ENV !==
+ * 'production' && isDev()` so minifiers (esbuild, terser) drop the guarded message strings.
+ */
+export function isDev(): boolean {
+  try {
+    return process.env.NODE_ENV !== 'production';
+  } catch {
+    return false;
+  }
 }
 
+/** @internal Development-only, de-duplicated console warning (guard call sites, see `isDev`). */
 export function devWarn(key: string, message: string): void {
-  if (!isDevelopment() || warned.has(key)) {
+  if (warned.has(key)) {
     return;
   }
   warned.add(key);

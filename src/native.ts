@@ -16,7 +16,7 @@ import {
   type LayerId,
   type LayerStack
 } from './layerStack';
-import { debounce, devWarn, isReactNative } from './utils';
+import { debounce, devWarn, isDev, isReactNative } from './utils';
 import { useTouchOutside } from './useTouchOutside';
 import type {
   TouchOutsideEventType,
@@ -25,6 +25,9 @@ import type {
   TouchOutsideOptions,
   TouchOutsideReason
 } from './types';
+
+// Bundlers replace `process.env.NODE_ENV` (see `isDev` in ./utils).
+declare const process: { env: { NODE_ENV?: string } };
 
 /**
  * React Native has no document-level event API, so outside-touch detection on native needs a
@@ -211,10 +214,16 @@ export function TouchOutsideProvider({
   let component = as;
   if (!component) {
     if (isReactNative()) {
-      devWarn(
-        'provider-as',
-        '<TouchOutsideProvider> needs a host view on React Native: pass `as={View}` from react-native.'
-      );
+      if (
+        typeof process !== 'undefined' &&
+        process.env.NODE_ENV !== 'production' &&
+        isDev()
+      ) {
+        devWarn(
+          'provider-as',
+          '<TouchOutsideProvider> needs a host view on React Native: pass `as={View}` from react-native.'
+        );
+      }
       return React.createElement(TouchOutsideContext.Provider, { value: null }, children);
     }
     component = 'div';
@@ -339,12 +348,18 @@ export function useNativeLayer(
   useEffect(() => {
     if (!registry) {
       if (enabled && isReactNative()) {
-        devWarn(
-          'missing-provider',
-          'useTouchOutsideNative / TouchOutsideNative require a <TouchOutsideProvider as={View}> ' +
-            'at the root of your app. React Native has no global touch event API, so outside ' +
-            'touches cannot be detected without it.'
-        );
+        if (
+          typeof process !== 'undefined' &&
+          process.env.NODE_ENV !== 'production' &&
+          isDev()
+        ) {
+          devWarn(
+            'missing-provider',
+            'useTouchOutsideNative / TouchOutsideNative require a <TouchOutsideProvider as={View}> ' +
+              'at the root of your app. React Native has no global touch event API, so outside ' +
+              'touches cannot be detected without it.'
+          );
+        }
       }
       return;
     }

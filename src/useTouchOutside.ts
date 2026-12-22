@@ -28,6 +28,7 @@ import {
 } from './layerStack';
 import {
   devWarn,
+  isDev,
   isReactNative,
   isWeb,
   debounce,
@@ -43,6 +44,9 @@ import {
   addEventListener,
   removeEventListener
 } from './utils';
+
+// Bundlers replace `process.env.NODE_ENV` (see `isDev` in ./utils).
+declare const process: { env: { NODE_ENV?: string } };
 
 const TOUCH_CLICK_DEDUPE_WINDOW_MS = 500;
 /** Max finger travel (px) between touchstart and touchend for a touch to count as a tap. */
@@ -550,11 +554,17 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     // React Native support goes through <TouchOutsideProvider> (see TouchOutsideNative).
     if (!target || !isWeb()) {
       if (isReactNative()) {
-        devWarn(
-          'web-hook-on-native',
-          'useTouchOutside / TouchOutside only work with DOM events. On React Native use ' +
-            '<TouchOutsideProvider as={View}> with TouchOutsideNative or useTouchOutsideNative.'
-        );
+        if (
+          typeof process !== 'undefined' &&
+          process.env.NODE_ENV !== 'production' &&
+          isDev()
+        ) {
+          devWarn(
+            'web-hook-on-native',
+            'useTouchOutside / TouchOutside only work with DOM events. On React Native use ' +
+              '<TouchOutsideProvider as={View}> with TouchOutsideNative or useTouchOutsideNative.'
+          );
+        }
       }
       return;
     }
@@ -896,11 +906,17 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     if (activeStack && previous && previous !== activeStack) {
       stackIdentityChangesRef.current += 1;
       if (stackIdentityChangesRef.current >= 2) {
-        devWarn(
-          'unstable-stack',
-          'The `stack` option received a new LayerStack on consecutive renders. Create stacks once ' +
-            '(module scope or `useState(() => createLayerStack())`), not inline during render.'
-        );
+        if (
+          typeof process !== 'undefined' &&
+          process.env.NODE_ENV !== 'production' &&
+          isDev()
+        ) {
+          devWarn(
+            'unstable-stack',
+            'The `stack` option received a new LayerStack on consecutive renders. Create stacks once ' +
+              '(module scope or `useState(() => createLayerStack())`), not inline during render.'
+          );
+        }
       }
     } else {
       stackIdentityChangesRef.current = 0;

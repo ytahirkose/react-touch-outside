@@ -8,7 +8,7 @@ import React, {
 } from 'react';
 import { useTouchOutside } from './useTouchOutside';
 import { NativeLayerAncestorsContext, useNativeLayer } from './native';
-import { devWarn, isDevelopment, isReactNative } from './utils';
+import { devWarn, isDev, isReactNative } from './utils';
 
 function mergeRefs<T>(
   own: { current: T | null },
@@ -31,6 +31,9 @@ function mergeRefs<T>(
 }
 import type { TouchOutsideProps, TouchOutsideRef, TouchOutsideNativeProps } from './types';
 
+// Bundlers replace `process.env.NODE_ENV` (see `isDev` in ./utils).
+declare const process: { env: { NODE_ENV?: string } };
+
 /**
  * Development-only: the wrapper element must receive our ref, otherwise nothing is detected.
  * Happens with `as={Component}` when the component does not forward its ref to a DOM element.
@@ -43,19 +46,32 @@ function useWarnIfRefNotAttached(
   componentName: string
 ): void {
   useEffect(() => {
-    if (!enabled || elementRef.current != null || !isDevelopment() || typeof window === 'undefined') {
+    if (
+      !enabled ||
+      elementRef.current != null ||
+      typeof window === 'undefined' ||
+      typeof process === 'undefined' ||
+      process.env.NODE_ENV === 'production' ||
+      !isDev()
+    ) {
       return;
     }
     const check = () => {
       cleanup();
       if (elementRef.current == null) {
-        devWarn(
-          `unattached-ref:${componentName}`,
-          `<${componentName}> has no DOM element attached, so outside interactions are not ` +
-            'detected. When using `as={Component}`, the component must forward its ref ' +
-            '(forwardRef, or the `ref` prop in React 19) to a DOM element. If it intentionally ' +
-            'renders nothing, pass `enabled={false}` while it is hidden.'
-        );
+        if (
+          typeof process !== 'undefined' &&
+          process.env.NODE_ENV !== 'production' &&
+          isDev()
+        ) {
+          devWarn(
+            `unattached-ref:${componentName}`,
+            `<${componentName}> has no DOM element attached, so outside interactions are not ` +
+              'detected. When using `as={Component}`, the component must forward its ref ' +
+              '(forwardRef, or the `ref` prop in React 19) to a DOM element. If it intentionally ' +
+              'renders nothing, pass `enabled={false}` while it is hidden.'
+          );
+        }
       }
     };
     const cleanup = () => {
@@ -195,11 +211,17 @@ export const TouchOutsideNative = forwardRef<TouchOutsideRef, TouchOutsideNative
     const mergedRef = useMemo(() => mergeRefs(elementRef, userRef), [elementRef, userRef]);
 
     if (missingNativeHost) {
-      devWarn(
-        'native-as',
-        '<TouchOutsideNative> needs a host component on React Native: pass `as={View}` ' +
-          "(import { View } from 'react-native'). Outside detection is disabled until then."
-      );
+      if (
+        typeof process !== 'undefined' &&
+        process.env.NODE_ENV !== 'production' &&
+        isDev()
+      ) {
+        devWarn(
+          'native-as',
+          '<TouchOutsideNative> needs a host component on React Native: pass `as={View}` ' +
+            "(import { View } from 'react-native'). Outside detection is disabled until then."
+        );
+      }
       return React.createElement(React.Fragment, null, children);
     }
 

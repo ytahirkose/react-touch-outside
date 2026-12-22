@@ -23,6 +23,7 @@ Run from the package root (the repository root):
 - `src/TouchOutside.tsx` — `TouchOutside` and `TouchOutsideNative` `forwardRef` components (`React.createElement` only, React 19 ref cleanup forwarding)
 - `scripts/build-llms-full.mjs` — regenerates `llms-full.txt` on every build (never edit it by hand)
 - `scripts/smoke-dist.cjs` — dist smoke (CJS/ESM parity, shared stack, SSR); also runs on Node 18 in CI
+- `scripts/check-prod-bundle.mjs` — bundles `dist/index.js` with `NODE_ENV=production` and fails if any development warning text is left; prints raw / production sizes
 - `scripts/smoke-legacy-react.cjs` — React 16.8 / 17 smoke against the packed package (see CI)
 - `demo/index.html` — GitHub Pages demo (loads `dist/index.js`; React from esm.sh)
 - `src/index.test.tsx`, `src/regressions.test.tsx`, `src/v16.test.tsx`, `src/v17.test.tsx`, `src/v18.test.tsx` — Vitest + Testing Library test suites (must also pass on React 18: CI runs a React 18 job; use `it.runIf` for React-19-only behaviour and filter React 18's dev `'error'` listeners when counting `addEventListener` calls)
@@ -41,9 +42,10 @@ Run from the package root (the repository root):
 10. **Source maps stay aligned.** `tsup.config.ts` shifts `mappings` by one line when it prepends `"use client";` and keeps exactly one `sourceMappingURL` comment.
 11. **Registry contract.** The `globalThis` registry key `react-touch-outside.registry.v1` is shared across installed versions: only add fields; any incompatible change needs a new key. Never overwrite a value of unknown shape. Newer copies must not require newly added fields in `isSharedRegistry` (an older copy may have created the registry first); add missing fields lazily to the existing object. The same applies to the stack batch hook `Symbol.for('react-touch-outside.stack.batch.v1')`.
 12. **No absolute local paths** in shipped files (CI greps the packed tarball).
+13. **Strippable dev warnings.** Guard every `devWarn` call with `typeof process !== 'undefined' && process.env.NODE_ENV !== 'production' && isDev()` (literal `process.env.NODE_ENV`, so bundlers replace it and minifiers drop the message).
 
 ## Conventions
 
 - Keep tests deterministic with `vi.useFakeTimers()` and restore `document.activeElement` / `document.visibilityState` descriptors in `afterEach`.
 - Development needs Node `>=20.19` (vitest 4 / vite 7); the published package supports Node `>=18`.
-- Before finishing any change, verify `type-check`, `lint`, `test`, `build`, `node scripts/smoke-dist.cjs`, byte-0 `"use client";`, `.d.ts`/`.d.cts` leak checks, publint, attw and `npm pack --dry-run`.
+- Before finishing any change, verify `type-check`, `lint`, `test`, `build`, `node scripts/smoke-dist.cjs`, `node scripts/check-prod-bundle.mjs`, byte-0 `"use client";`, `.d.ts`/`.d.cts` leak checks, publint, attw and `npm pack --dry-run`.

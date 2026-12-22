@@ -64,6 +64,7 @@ jobs:
             [ "$(grep -c 'sourceMappingURL=' "$f")" = "1" ] || { echo "expected exactly one sourceMappingURL in $f"; exit 1; }
           done
           node scripts/smoke-dist.cjs
+          node scripts/check-prod-bundle.mjs
           npm pack --dry-run
 
       - name: Check package contents for local paths

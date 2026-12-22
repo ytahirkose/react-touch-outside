@@ -32,7 +32,7 @@
 ### Tooling
 - CI: Node 18 dist smoke job (`engines` is `>=18`), React 16.8.0 / 17.0.2 smoke jobs (peer range `>=16.8`), `scripts/smoke-dist.cjs` (CJS/ESM parity, shared stack, SSR of every export), publint, attw, single-sourcemap check and an absolute-path check of the packed files.
 - `overrides.parse5 ^8.1.1` clears the dev-only jsdom advisory (GHSA-wp8c-jm64-5g84); `npm audit` reports 0 vulnerabilities.
-- Size: ~7.8 KB gzipped ESM (was ~6.5 KB), from the fixes above and the development warnings.
+- Size: ~8.2 KB gzipped ESM (was ~6.5 KB), from the fixes above and the development warnings.
 
 ## [1.7.0] - 2026-12-21
 

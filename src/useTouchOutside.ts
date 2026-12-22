@@ -161,6 +161,8 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
   const dedupedCompatTypesRef = useRef<Set<string>>(new Set());
   const excludeScrollbarRef = useRef(excludeScrollbar);
   const pressStartedInsideRef = useRef(false);
+  /** Where the current pointer/mouse press started (`null` when no press is being tracked). */
+  const pressOriginRef = useRef<'inside' | 'outside' | null>(null);
   const pressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tracksClickRef = useRef(false);
   const tapStartRef = useRef<{ x: number; y: number; valid: boolean; inside: boolean } | null>(null);
@@ -284,11 +286,18 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       const isInside = isEventTargetWithin(element, event.target, event);
       const isOutside = !isInside;
 
-      // A target removed from the document while this event was dispatched (e.g. a portaled
-      // submenu item that unmounted itself) can no longer be located: skip it rather than
-      // misreporting it as an outside interaction.
+      // A target removed from the document while this event was dispatched can no longer be
+      // located (e.g. a portaled `branchRefs` submenu item that unmounted itself). For `click` /
+      // `mouseup`, decide by where the press started: a press that began outside (e.g. a "delete
+      // row" button that removes itself) is a genuine outside interaction. Without a tracked
+      // press (keyboard-activated click), or when it began inside, the event is skipped.
       if (isOutside && isDetachedTarget(event.target)) {
-        return;
+        const pressedOutside =
+          (event.type === 'click' || event.type === 'mouseup') &&
+          pressOriginRef.current === 'outside';
+        if (!pressedOutside) {
+          return;
+        }
       }
 
       if (isTouchEvent) {
@@ -337,6 +346,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       // Suppress false dismissals caused by starting a pointer/mouse press inside the layer
       // (or a branch / ignored element) and dragging outside before releasing.
       if (event.type === 'click') {
+        pressOriginRef.current = null;
         if (pressStartedInsideRef.current) {
           pressStartedInsideRef.current = false;
           clearPressResetTimer();
@@ -502,27 +512,29 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
     const handlePressStart = (event: Event) => {
       clearPressResetTimer();
       const element = elementRef.current;
-      pressStartedInsideRef.current = Boolean(
-        element && isEventTargetWithin(element, event.target, event)
-      );
+      const inside = Boolean(element && isEventTargetWithin(element, event.target, event));
+      pressStartedInsideRef.current = inside;
+      pressOriginRef.current = element ? (inside ? 'inside' : 'outside') : null;
     };
 
     const handlePressEnd = () => {
-      if (!pressStartedInsideRef.current) {
+      if (!pressStartedInsideRef.current && pressOriginRef.current === null) {
         return;
       }
       clearPressResetTimer();
-      // Reset next tick so a synchronous click in the same gesture still sees the flag,
-      // while a stopped inside click or drag without a click cannot leave it stale.
+      // Reset next tick so a synchronous click in the same gesture still sees the flags,
+      // while a stopped click or drag without a click cannot leave them stale.
       pressResetTimerRef.current = setTimeout(() => {
         pressResetTimerRef.current = null;
         pressStartedInsideRef.current = false;
+        pressOriginRef.current = null;
       }, 0);
     };
 
     const handlePressCancel = () => {
       clearPressResetTimer();
       pressStartedInsideRef.current = false;
+      pressOriginRef.current = null;
     };
 
     if (needsPressGuard) {
@@ -560,6 +572,7 @@ function useTouchOutsideCore<T extends HTMLElement = HTMLDivElement>(
       }
       clearPressResetTimer();
       pressStartedInsideRef.current = false;
+      pressOriginRef.current = null;
       tracksClickRef.current = false;
       tapStartRef.current = null;
     };

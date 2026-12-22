@@ -293,6 +293,74 @@ describe('v1.8.0 fixes', () => {
     });
   });
 
+  describe('targets removed while the click is dispatched', () => {
+    function Harness({ cb }: { cb: (e: Event, r: string) => void }) {
+      const { ref } = useTouchOutside(cb);
+      return (
+        <div data-testid="common">
+          <div ref={ref} data-testid="inside">
+            <span data-testid="inside-text">inside</span>
+          </div>
+          <button data-testid="delete">delete row</button>
+          <span data-testid="outside">outside</span>
+        </div>
+      );
+    }
+    // In browsers React commits the click handler's update in a microtask that runs before the
+    // window listener, so the button is already detached; emulate that synchronously.
+    const removeOnClick = (el: HTMLElement) =>
+      el.addEventListener('click', () => el.parentNode?.removeChild(el));
+
+    it('dismisses when a press that started outside clicks a button that removes itself', () => {
+      const cb = vi.fn();
+      render(<Harness cb={cb} />);
+      const del = screen.getByTestId('delete');
+      removeOnClick(del);
+      fireEvent.pointerDown(del);
+      fireEvent.mouseDown(del);
+      fireEvent.pointerUp(del);
+      fireEvent.mouseUp(del);
+      fireEvent.click(del);
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb.mock.calls[0]?.[1]).toBe('pointer');
+    });
+
+    it('still skips a detached target when no press was tracked (keyboard click) or it began inside', () => {
+      const cb = vi.fn();
+      render(<Harness cb={cb} />);
+      const del = screen.getByTestId('delete');
+      removeOnClick(del);
+      fireEvent.click(del); // keyboard activation: no pointerdown/mousedown
+      expect(cb).not.toHaveBeenCalled();
+
+      const inside = screen.getByTestId('inside-text');
+      const outside = screen.getByTestId('outside');
+      removeOnClick(outside);
+      fireEvent.mouseDown(inside);
+      fireEvent.mouseUp(outside);
+      fireEvent.click(outside);
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it('keeps drag behaviour: inside→outside never dismisses, outside→inside dismisses', () => {
+      const cb = vi.fn();
+      render(<Harness cb={cb} />);
+      const inside = screen.getByTestId('inside-text');
+      const outside = screen.getByTestId('outside');
+      const common = screen.getByTestId('common');
+      // Drag-select from inside to outside: the click lands on the common ancestor (outside).
+      fireEvent.mouseDown(inside);
+      fireEvent.mouseUp(outside);
+      fireEvent.click(common);
+      expect(cb).not.toHaveBeenCalled();
+      // Press outside, release inside: the click on the common ancestor counts as outside.
+      fireEvent.mouseDown(outside);
+      fireEvent.mouseUp(inside);
+      fireEvent.click(common);
+      expect(cb).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('focus-outside with a layer stack', () => {
     it('does not dismiss the parent when a child mounted in this commit autofocuses', async () => {
       const parent = vi.fn();

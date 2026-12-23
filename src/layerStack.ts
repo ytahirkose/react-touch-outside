@@ -149,7 +149,8 @@ function isLayerStack(value: unknown): value is LayerStack {
     typeof stack.remove === 'function' &&
     typeof stack.isTop === 'function' &&
     typeof stack.getDepth === 'function' &&
-    typeof stack.size === 'function'
+    typeof stack.size === 'function' &&
+    (stack.subscribe === undefined || typeof stack.subscribe === 'function')
   );
 }
 
@@ -196,11 +197,19 @@ export interface SharedRegistry {
 
 const REGISTRY_KEY = Symbol.for('react-touch-outside.registry.v1');
 
-function isWeakCollection(value: unknown): boolean {
-  const collection = value as { has?: unknown; delete?: unknown } | null;
+/** A `WeakMap`-like collection: every method the registry calls must exist. */
+function isWeakMapLike(value: unknown): boolean {
+  const collection = value as {
+    get?: unknown;
+    set?: unknown;
+    has?: unknown;
+    delete?: unknown;
+  } | null;
   return (
     typeof collection === 'object' &&
     collection !== null &&
+    typeof collection.get === 'function' &&
+    typeof collection.set === 'function' &&
     typeof collection.has === 'function' &&
     typeof collection.delete === 'function'
   );
@@ -213,13 +222,13 @@ function isSharedRegistry(value: unknown): value is SharedRegistry {
     registry !== null &&
     registry.version === 1 &&
     isLayerStack(registry.defaultLayerStack) &&
-    isWeakCollection(registry.handledEvents) &&
-    isWeakCollection(registry.layerLiveness) &&
-    isWeakCollection(registry.stackTouchRecords) &&
-    isWeakCollection(registry.commitBatches) &&
+    isWeakMapLike(registry.handledEvents) &&
+    isWeakMapLike(registry.layerLiveness) &&
+    isWeakMapLike(registry.stackTouchRecords) &&
+    isWeakMapLike(registry.commitBatches) &&
     typeof registry.seq === 'object' &&
     registry.seq !== null &&
-    typeof registry.seq.value === 'number'
+    Number.isFinite(registry.seq.value)
   );
 }
 

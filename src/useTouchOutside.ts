@@ -205,6 +205,11 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
   const layerSeq = useMemo(() => nextLayerSeq(), [enabled, activeStack]);
 
   const [, setStackTick] = useState(0);
+  // Document the DOM listeners were attached to, and a tick that re-attaches them when the element
+  // later commits into another document (an always-enabled layer portaled into an iframe / popup).
+  const listenerDocRef = useRef<Document | null>(null);
+  const requestedDocRef = useRef<Document | null>(null);
+  const [documentTick, setDocumentTick] = useState(0);
   // Last stack position this layer rendered with: stack notifications only re-render the layer
   // when its own depth / top-layer state actually changed.
   const renderedStackStateRef = useRef<{ depth: number; isTopLayer: boolean } | null>(null);
@@ -564,6 +569,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       elementRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
     const ownerWin = ownerDoc?.defaultView ?? (typeof window !== 'undefined' ? window : null);
     const target: EventTarget | null = ownerWin;
+    listenerDocRef.current = ownerDoc;
     // React Native has no document/window event API: the DOM path is web-only.
     // React Native support goes through <TouchOutsideProvider> (see TouchOutsideNative).
     if (!target || !isWeb()) {
@@ -674,6 +680,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       for (const evt of tapEvents) {
         removeEventListener(target, evt, handleTapTouch, capture);
       }
+      listenerDocRef.current = null;
       clearPressResetTimer();
       pressStartedInsideRef.current = false;
       pressOriginRef.current = null;
@@ -682,6 +689,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     };
   }, [
     elementRef,
+    documentTick,
     enabled,
     eventKey,
     layerId,
@@ -742,7 +750,16 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     return () => {
       removeEventListener(ownerDoc, 'keydown', handleKeyDown, capture);
     };
-  }, [elementRef, enabled, escapeEnabled, stopPropagation, capture, invokeOutside, layerId]);
+  }, [
+    elementRef,
+    documentTick,
+    enabled,
+    escapeEnabled,
+    stopPropagation,
+    capture,
+    invokeOutside,
+    layerId
+  ]);
 
   // Optional focus-outside detection via ownerDoc focusin
   useEffect(() => {
@@ -823,6 +840,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     };
   }, [
     elementRef,
+    documentTick,
     enabled,
     detectFocusOutside,
     capture,
@@ -905,7 +923,33 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
         pendingTimer = null;
       }
     };
-  }, [elementRef, enabled, detectIframe, capture, invokeOutside, isEventTargetWithin, layerId]);
+  }, [
+    elementRef,
+    documentTick,
+    enabled,
+    detectIframe,
+    capture,
+    invokeOutside,
+    isEventTargetWithin,
+    layerId
+  ]);
+
+  // The listener effects read the element's ownerDocument when they run. A layer whose element was
+  // not rendered at that point (always-enabled, dormant) falls back to the global document; if the
+  // element then commits into another document, re-run them so the listeners move there.
+  useIsomorphicLayoutEffect(() => {
+    const attachedTo = listenerDocRef.current;
+    const elementDoc = elementRef.current?.ownerDocument ?? null;
+    if (attachedTo && elementDoc && elementDoc !== attachedTo) {
+      // One re-attach per document change: the passive effects only run after this commit.
+      if (requestedDocRef.current !== elementDoc) {
+        requestedDocRef.current = elementDoc;
+        setDocumentTick((t) => t + 1);
+      }
+    } else {
+      requestedDocRef.current = null;
+    }
+  });
 
   const depth = enabled && activeStack ? activeStack.getDepth(layerId) : 0;
   const isTopLayer = enabled && activeStack ? isEffectiveTop(activeStack, layerId) : false;

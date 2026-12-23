@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { useTouchOutside, createLayerStack, defaultLayerStack, type LayerStack } from './index';
+import { flushSync } from 'react-dom';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { useTouchOutside, createLayerStack, defaultLayerStack } from './index';
 
 const REGISTRY_KEY = Symbol.for('react-touch-outside.registry.v1');
 
@@ -71,18 +72,12 @@ describe('1.8.1: shared registry shape validation', () => {
 
 describe('1.8.1: per-event top-layer computation', () => {
   it('an outside click costs O(n), not O(n²), stack lookups with many mounted stacked layers', () => {
-    const inner = createLayerStack();
+    const counting = createLayerStack();
     let getDepthCalls = 0;
-    const counting: LayerStack = {
-      push: (id) => inner.push(id),
-      remove: (id) => inner.remove(id),
-      isTop: (id) => inner.isTop(id),
-      getDepth: (id) => {
-        getDepthCalls += 1;
-        return inner.getDepth(id);
-      },
-      size: () => inner.size(),
-      subscribe: (listener) => inner.subscribe!(listener)
+    const getDepth = counting.getDepth.bind(counting);
+    counting.getDepth = (id) => {
+      getDepthCalls += 1;
+      return getDepth(id);
     };
     const N = 200;
     const calls: number[] = [];
@@ -108,6 +103,43 @@ describe('1.8.1: per-event top-layer computation', () => {
     fireEvent.click(screen.getByTestId('outside'));
     expect(calls).toEqual([N - 1, N - 1]);
     expect(getDepthCalls).toBeLessThan(N * 10);
+  });
+
+  it('a dormant layer that becomes live during the outside click is the top layer (1.8.0 semantics)', () => {
+    const stack = createLayerStack();
+    const calls: string[] = [];
+    let openD: (open: boolean) => void = () => {};
+    function L({ name }: { name: string }) {
+      const { ref } = useTouchOutside(() => calls.push(name), { stack });
+      return <div ref={ref}>{name}</div>;
+    }
+    function M() {
+      const { ref } = useTouchOutside(() => {
+        calls.push('M-opens-D');
+        flushSync(() => openD(true));
+      });
+      return <div ref={ref}>M</div>;
+    }
+    function D() {
+      const [open, setOpen] = React.useState(false);
+      openD = setOpen;
+      const { ref } = useTouchOutside(() => calls.push('D'), { stack });
+      return open ? <div ref={ref}>D</div> : null;
+    }
+    render(
+      <div>
+        <L name="A" />
+        <M />
+        <L name="B" />
+        <D />
+        <button data-testid="out-stale">out</button>
+      </div>
+    );
+    expect(stack.size()).toBe(3);
+    act(() => {
+      fireEvent.click(screen.getByTestId('out-stale'));
+    });
+    expect(calls).toEqual(['M-opens-D', 'D']);
   });
 
   it('a layer removed while the event is dispatched is not used as the cached top', () => {

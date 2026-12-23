@@ -119,7 +119,24 @@ export function createLayerStack(): LayerStack {
     }
   };
   Object.defineProperty(stack, BATCH_KEY, { value: batch, enumerable: false });
+  const layerAt: LayerAt = (index) => layers[index];
+  Object.defineProperty(stack, LAYER_AT_KEY, { value: layerAt, enumerable: false });
   return stack;
+}
+
+type LayerAt = (index: number) => LayerId | undefined;
+
+/**
+ * Internal, cross-copy hook on stacks made by `createLayerStack` (added in 1.8.1): the id at a
+ * 0-based position (bottom → top), so the topmost live layer can be found by walking down from
+ * the top instead of scanning every registered layer. Custom stacks without it use a full scan.
+ */
+const LAYER_AT_KEY = Symbol.for('react-touch-outside.stack.at.v1');
+
+/** @internal The `layerAt` hook of `stack`, or `null` for stacks without it. */
+export function getLayerAt(stack: LayerStack): LayerAt | null {
+  const layerAt = (stack as unknown as Record<symbol, unknown>)[LAYER_AT_KEY];
+  return typeof layerAt === 'function' ? (layerAt as LayerAt) : null;
 }
 
 type BatchUpdates = (apply: () => void) => void;

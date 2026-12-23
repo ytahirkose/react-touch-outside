@@ -16,6 +16,7 @@ import type {
   DismissableLayerReturn
 } from './types';
 import {
+  getLayerAt,
   isEventHandledByStack,
   markEventHandledByStack,
   nextLayerSeq,
@@ -86,6 +87,18 @@ function isEffectiveTop(stack: LayerStack, id: LayerId): boolean {
   if (!registry) {
     return false;
   }
+  const layerAt = getLayerAt(stack);
+  if (layerAt) {
+    // Walk down from the top: every layer above `id` must be a registered, dormant layer.
+    // Usually stops at the first entry (O(1)), so n layers handling one event stay O(n).
+    for (let index = size - 1; index >= depth; index -= 1) {
+      const isLive = registry.get(layerAt(index) as LayerId);
+      if (!isLive || isLive()) {
+        return false;
+      }
+    }
+    return true;
+  }
   let dormantAbove = 0;
   for (const [otherId, isLive] of registry) {
     if (otherId !== id && stack.getDepth(otherId) > depth && !isLive()) {
@@ -144,37 +157,6 @@ function isEffectiveTopAtPress(stack: LayerStack, id: LayerId, event: Event): bo
     perStack.set(stack, top);
   }
   return depth === top;
-}
-
-/**
- * Effective top depth per (event, stack) for the synchronous outside-click / `Escape` handlers.
- * Every non-top layer of a stack would otherwise scan the stack's liveness map for the same event
- * (O(n²) per click with many mounted stacked layers). Unlike the press cache above, this is
- * computed by the first layer handler that runs (same phase as the others) and recomputed when
- * the stack size changed in between, so a layer removed mid-dispatch is never used as the top.
- */
-const eventTopDepthCache = new WeakMap<Event, Map<LayerStack, { size: number; top: number }>>();
-
-function isEffectiveTopForEvent(stack: LayerStack, id: LayerId, event: Event): boolean {
-  const depth = stack.getDepth(id);
-  if (depth === 0) {
-    return false;
-  }
-  const size = stack.size();
-  if (depth === size) {
-    return true;
-  }
-  let perStack = eventTopDepthCache.get(event);
-  if (!perStack) {
-    perStack = new Map();
-    eventTopDepthCache.set(event, perStack);
-  }
-  let cached = perStack.get(stack);
-  if (!cached || cached.size !== size) {
-    cached = { size, top: effectiveTopDepth(stack) };
-    perStack.set(stack, cached);
-  }
-  return depth === cached.top;
 }
 
 interface InternalLayeredOptions<T extends Element = HTMLDivElement> extends TouchOutsideOptions {
@@ -463,7 +445,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
 
       if (isOutside) {
         if (currentStack) {
-          if (isEventHandledByStack(currentStack, event) || !isEffectiveTopForEvent(currentStack, layerId, event)) {
+          if (isEventHandledByStack(currentStack, event) || !isEffectiveTop(currentStack, layerId)) {
             return;
           }
           // Mark the event as handled so lower layers sharing this stack skip it. We intentionally
@@ -739,7 +721,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
 
       const currentStack = activeStackRef.current;
       if (currentStack) {
-        if (isEventHandledByStack(currentStack, event) || !isEffectiveTopForEvent(currentStack, layerId, event)) {
+        if (isEventHandledByStack(currentStack, event) || !isEffectiveTop(currentStack, layerId)) {
           return;
         }
         markEventHandledByStack(currentStack, event);

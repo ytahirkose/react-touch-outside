@@ -155,7 +155,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/legacy"
           cd "$RUNNER_TEMP/legacy"
           npm init -y > /dev/null
-          npm install --no-audit --no-fund --ignore-scripts "$GITHUB_WORKSPACE"/react-touch-outside-*.tgz "react@$REACT_VERSION" "react-dom@$REACT_VERSION" jsdom@26
+          # Exact versions; transitive dependencies are resolved as of a fixed date (no lockfile here).
+          npm install --no-audit --no-fund --ignore-scripts --save-exact --before=2026-12-16 \
+            "$GITHUB_WORKSPACE"/react-touch-outside-*.tgz "react@$REACT_VERSION" "react-dom@$REACT_VERSION" jsdom@26.1.0
 
       - name: Run legacy React smoke
         working-directory: ${{ runner.temp }}/legacy

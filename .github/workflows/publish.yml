@@ -107,7 +107,8 @@ jobs:
     if: needs.build.outputs.published != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Add required reviewers / a `main`-and-tags-only deployment rule to this environment.
+    # Required repository setting (RELEASING.md): this environment only accepts `main` and `v*` tags
+    # and has a required reviewer; without it the checks above can be edited away on another ref.
     environment: npm
     permissions:
       contents: read

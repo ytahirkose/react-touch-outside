@@ -198,6 +198,19 @@ export function ModalWithDropdown() {
 
 **Closed shadow roots are not supported for the monitored element itself.** The listeners live on `window` / `document`, where an event from inside a closed root is retargeted to the shadow host and `composedPath()` stops at the host, so a press or focus *inside* a layer rendered within a closed root looks like an outside one. Render the layer into an open root (`attachShadow({ mode: 'open' })`), or pass a ref to the shadow **host** element instead (everything inside the closed root then counts as inside).
 
+### Other documents (iframes, popup windows)
+
+Listeners are attached to the `ownerDocument` / `defaultView` of the layer's element when the layer is enabled (or when one of its options changes). While the element is not rendered they fall back to the page's `document` / `window`. So a hook called in the parent page whose element only later renders into an iframe or a popup window (`createPortal` into `iframe.contentDocument`, react-frame-component, react-new-window) listens in the **parent** page: clicks and `Escape` inside the frame do not dismiss it. Call the hook in a component that is itself rendered inside the frame / window, so the element exists in that document when the layer is enabled:
+
+```tsx
+function FramePopover({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useDismissableLayer(ref, onClose); // rendered inside the frame: listens in the frame's document
+  return <div ref={ref}>…</div>;
+}
+// parent: {open && createPortal(<FramePopover onClose={close} />, frameDocument.body)}
+```
+
 For portaled parts of the same layer (submenus, popovers, datepicker panels) mounted under `document.body`, pass their ref via `branchRefs` or put `data-touch-outside-branch` (`BRANCH_ATTRIBUTE`) on the portal root: they count as **inside** (`onInside` fires). For unrelated floating UI that should simply not dismiss the layer (toasts, snackbars), use `ignoreRefs` or `ignoreSelector="[data-outside-ignore]"`: they count as neither inside nor outside.
 
 ---
@@ -349,6 +362,6 @@ Notes:
 
 - **SSR Safe:** Guards `window`, `document`, and `navigator` cleanly (`renderToString` works without side effects).
 - **RSC Compatible:** Built bundles carry the `"use client";` directive.
-- **Bundle Size:** ~7.5 KB gzipped in a production bundle (whole package incl. React Native provider; development warnings are stripped when `process.env.NODE_ENV` is `'production'`); the published `dist/index.js` is ~8.5 KB gzipped / ~24.0 KB minified — tree-shakeable (`sideEffects: false`), 0 dependencies.
+- **Bundle Size:** ~7.5 KB gzipped in a production bundle (whole package incl. React Native provider; development warnings are stripped when `process.env.NODE_ENV` is `'production'`); the published `dist/index.js` is ~8.4 KB gzipped / ~23.8 KB minified — tree-shakeable (`sideEffects: false`), 0 dependencies.
 - **One shared stack per page:** the ESM and CJS builds (and other installed or separately bundled 1.8+ copies, e.g. micro-frontends) share `defaultLayerStack` (`stack: true`) through a versioned `globalThis` registry, so mixed module formats still coordinate. To keep one app's layers independent of another's, give it its own `createLayerStack()`.
 - **React:** `>=16.8` (hooks; CI smoke-tests 16.8 and 17, full tests on 18 and 19). **Node:** `>=18` for SSR (CI tests Node 22, 24 and 26 and smoke-tests the build on end-of-life Node 18 and 20). The build uses `React.createElement` only (no `react/jsx-runtime`), and public types avoid `React.JSX`, so older `@types/react` work too.

@@ -48,5 +48,5 @@ Run from the package root (the repository root):
 ## Conventions
 
 - Keep tests deterministic with `vi.useFakeTimers()` and restore `document.activeElement` / `document.visibilityState` descriptors in `afterEach`.
-- Development needs Node `^22.12 || >=24` (vitest 5 / vite 8, jest-dom 8, ESLint 10); the published package supports Node `>=18`.
+- Development needs Node `^22.13 || ^24 || >=26` (vitest 5 / vite 8, jest-dom 8, ESLint 10); the published package supports Node `>=18`.
 - Before finishing any change, verify `type-check`, `lint`, `test`, `build`, `node scripts/smoke-dist.cjs`, `node scripts/check-prod-bundle.mjs`, byte-0 `"use client";`, `.d.ts`/`.d.cts` leak checks, publint, attw and `npm pack --dry-run`.

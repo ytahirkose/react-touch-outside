@@ -196,6 +196,8 @@ export function ModalWithDropdown() {
 
 `containsElement` and `isTargetIgnored` inspect `event.composedPath()` before falling back to `element.contains(target)`. Clicks inside open Shadow Roots nested within the monitored element (or inside ignored selectors across Shadow boundaries) are accurately recognized.
 
+**Closed shadow roots are not supported for the monitored element itself.** The listeners live on `window` / `document`, where an event from inside a closed root is retargeted to the shadow host and `composedPath()` stops at the host, so a press or focus *inside* a layer rendered within a closed root looks like an outside one. Render the layer into an open root (`attachShadow({ mode: 'open' })`), or pass a ref to the shadow **host** element instead (everything inside the closed root then counts as inside).
+
 For portaled parts of the same layer (submenus, popovers, datepicker panels) mounted under `document.body`, pass their ref via `branchRefs` or put `data-touch-outside-branch` (`BRANCH_ATTRIBUTE`) on the portal root: they count as **inside** (`onInside` fires). For unrelated floating UI that should simply not dismiss the layer (toasts, snackbars), use `ignoreRefs` or `ignoreSelector="[data-outside-ignore]"`: they count as neither inside nor outside.
 
 ---

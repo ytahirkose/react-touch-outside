@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-23
+
+### Fixes
+- **Always-enabled layers rendered into another document:** the pointer, `Escape`, focus-outside and `detectIframe` listeners are attached to the element's `ownerDocument` when the layer is enabled. A layer without `enabled` (always enabled) whose element was not rendered yet fell back to the global document and stayed there, so once its element rendered into an iframe or popup document (`createPortal` into `iframe.contentDocument`, react-frame-component, react-new-window) it never dismissed. The listeners now move when the element commits into a different document (one extra render at that moment; no extra renders otherwise). `enabled: open` already worked.
+
+### Docs
+- Shadow DOM support covers **open** shadow roots. Inside a closed root, events reach the `window` / `document` listeners retargeted to the host, so a press or focus inside a layer rendered within a closed root counts as outside. Render into an open root or pass a ref to the shadow host (GUIDE "Shadow DOM & Portals").
+- SECURITY.md: 1.8.1 was published from a maintainer machine without a provenance attestation (the statement said "from 1.8.1 on"); attestations start with the first release published through `publish.yml`.
+
+### Tooling
+- Dev toolchain majors (each version at least 7 days old): ESLint 10 (`eslint` ^10.17.0, `@eslint/js` ^10.0.1), Vitest 5 (`vitest` / `@vitest/coverage-v8` ^5.1.2, vite 8.4.4), `@testing-library/jest-dom` ^8.0.0, `@vitejs/plugin-react` ^6.3.1, `globals` ^17.15.0. Development now needs Node `^22.12 || >=24`; the published package still supports Node `>=18` (CI smoke-tests the build on 18 and 20). The dist output is unchanged apart from one dropped dead initializer (`let c=null` → `let c`, flagged by ESLint 10's `no-useless-assignment`).
+- Dependabot groups `vitest` / `@vitest/*` and `eslint` / `@eslint/js` majors, so a lone `vitest` major (which fails `npm ci` because `@vitest/coverage-v8` pins its `vitest` peer) is not proposed again.
+
 ## [1.8.1] - 2026-12-22
 
 ### Fixes

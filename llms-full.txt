@@ -1,8 +1,8 @@
 # react-touch-outside
 
-> Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking, cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
+> Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking (open shadow roots), cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
 
-Version: 1.8.1
+Version: 1.8.2
 License: MIT
 Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`); Node `>=18` for SSR
 Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/index.d.ts` / `./dist/index.d.cts`)
@@ -140,7 +140,7 @@ const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reas
 
 ---
 
-# Full guide (docs/GUIDE.md, v1.8.1)
+# Full guide (docs/GUIDE.md, v1.8.2)
 
 # react-touch-outside — Full Guide
 
@@ -340,6 +340,8 @@ export function ModalWithDropdown() {
 
 `containsElement` and `isTargetIgnored` inspect `event.composedPath()` before falling back to `element.contains(target)`. Clicks inside open Shadow Roots nested within the monitored element (or inside ignored selectors across Shadow boundaries) are accurately recognized.
 
+**Closed shadow roots are not supported for the monitored element itself.** The listeners live on `window` / `document`, where an event from inside a closed root is retargeted to the shadow host and `composedPath()` stops at the host, so a press or focus *inside* a layer rendered within a closed root looks like an outside one. Render the layer into an open root (`attachShadow({ mode: 'open' })`), or pass a ref to the shadow **host** element instead (everything inside the closed root then counts as inside).
+
 For portaled parts of the same layer (submenus, popovers, datepicker panels) mounted under `document.body`, pass their ref via `branchRefs` or put `data-touch-outside-branch` (`BRANCH_ATTRIBUTE`) on the portal root: they count as **inside** (`onInside` fires). For unrelated floating UI that should simply not dismiss the layer (toasts, snackbars), use `ignoreRefs` or `ignoreSelector="[data-outside-ignore]"`: they count as neither inside nor outside.
 
 ---
@@ -497,7 +499,7 @@ Notes:
 
 ---
 
-# Public TypeScript declarations (dist/index.d.ts, v1.8.1)
+# Public TypeScript declarations (dist/index.d.ts, v1.8.2)
 
 ```ts
 import React, { RefObject } from 'react';

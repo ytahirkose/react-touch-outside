@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | --- | --- |
-| `1.8.x` | Yes (latest: 1.8.1) |
+| `1.8.x` | Yes (latest: 1.8.2) |
 | `1.7.x` | Security fixes only |
 | `< 1.7.0` | No |
 
@@ -37,6 +37,6 @@ Please avoid posting sensitive vulnerability details in public issues until a fi
 
 ## Releases and supply chain
 
-- Releases published via `publish.yml` (from 1.8.1 on, see `RELEASING.md`) use npm trusted publishing (OIDC) and carry an npm provenance attestation; verify with `npm audit signatures` or the provenance badge on npmjs.com. A version without an attestation was not published through the workflow. 1.8.0 and earlier were published from a maintainer machine without provenance.
+- Releases published via `publish.yml` (see `RELEASING.md`) use npm trusted publishing (OIDC) and carry an npm provenance attestation; verify with `npm audit signatures` or the provenance badge on npmjs.com. A version without an attestation was not published through the workflow. 1.8.1 and earlier were published from a maintainer machine without provenance.
 - The release workflow publishes the tarball built and tested by a separate job, with `--ignore-scripts`. It refuses commits that are not on `main`; that guarantee holds as long as the repository settings in `RELEASING.md` are in place (the `npm` environment limited to `main` and `v*` tags with a required reviewer, and a ruleset protecting `v*` tags).
 - All GitHub Actions are pinned by commit SHA; Dependabot proposes updates after a cooldown.

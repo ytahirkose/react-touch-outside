@@ -1,6 +1,6 @@
 ---
 name: react-touch-outside
-description: Use react-touch-outside (v1.8.1) to implement outside click/touch/focus/Escape/iframe dismissal, portaled branch regions, nested LIFO LayerStack overlays, Shadow DOM support, and React Native outside-touch detection with zero runtime dependencies.
+description: Use react-touch-outside (v1.8.2) to implement outside click/touch/focus/Escape/iframe dismissal, portaled branch regions, nested LIFO LayerStack overlays, Shadow DOM support, and React Native outside-touch detection with zero runtime dependencies.
 ---
 
 # react-touch-outside Skill

@@ -27,7 +27,7 @@ return open ? <div ref={ref}>Menu</div> : null;
 - **Drag-out & IME safety** — Pressing inside (or in a branch/ignored element) and releasing outside never dismisses `'click'`/`'mouseup'`; `Escape` ignores IME composition (`isComposing` / `keyCode === 229`)
 - **Mobile taps** — In `click` mode touches are evaluated as taps (`touchstart` → `touchend`, < 10px movement), so scrolling never dismisses, and the ghost `click` is suppressed; synthetic `mousedown`/`mouseup` after a touch are deduplicated too, so `['mousedown', 'touchstart']` fires once
 - **Scrollbar & detached-target safe** — Grabbing the page or a container scrollbar never dismisses (`excludeScrollbar`, RTL-aware); a target that unmounts mid-click is classified by where the press started (an inside, branch or same-stack child item that closes itself never dismisses the layer, an outside "delete" button still does)
-- **Shadow DOM, cross-realm & iframes** — Uses `event.composedPath()` + ShadowRoot host walking, duck-typed DOM guards, and hardened `detectIframe` (ignores capture-phase descendant blurs & hidden tabs)
+- **Shadow DOM, cross-realm & iframes** — Uses `event.composedPath()` + ShadowRoot host walking, duck-typed DOM guards, and hardened `detectIframe` (ignores capture-phase descendant blurs & hidden tabs). Open shadow roots only: see the GUIDE for closed roots
 - **Zero listener churn** — Inline callbacks, selectors, predicates, and ref arrays never re-bind `window` listeners (synced post-commit for React 19 Concurrent Mode safety)
 - **Hook + Component + React Native** — `useTouchOutside`, `useDismissableLayer`, `TouchOutside`; on React Native wrap the app in `<TouchOutsideProvider as={View}>` and use `TouchOutsideNative as={View}` / `useTouchOutsideNative` ([guide](https://github.com/ytahirkose/react-touch-outside/blob/main/docs/GUIDE.md#react-native-usage))
 
@@ -47,7 +47,7 @@ Checked against each library's published source in December 2026. "—" means no
 | Detached-target guard | ✅ (by press origin) | — | — | ✅ | ✅ |
 | External `<iframe>` focus | ✅ `detectIframe` | — | — | — | — |
 | Mobile tap / scroll-safe | ✅ | `deferPointerDownOutside` | drag guard | pointerdown→click pairing | — |
-| Shadow DOM `composedPath` | ✅ (+ host walk) | — | not verified | ✅ (open roots) | — |
+| Shadow DOM `composedPath` | ✅ (+ host walk, open roots) | — | not verified | ✅ (open roots) | — |
 | Dismiss `reason` argument | ✅ | separate callbacks | `reason` on `onOpenChange` | — | — |
 | React Native | ✅ `TouchOutsideProvider` | — | — | — | — |
 

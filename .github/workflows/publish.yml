@@ -1,0 +1,147 @@
+name: Publish to npm
+
+# Release path: npm trusted publishing (OIDC) with provenance. See RELEASING.md.
+#
+# One-time setup by the owner: npmjs.com -> react-touch-outside -> Settings -> Trusted publisher ->
+# GitHub Actions: ytahirkose/react-touch-outside, workflow `publish.yml`, environment `npm`.
+# No long-lived token is needed. Fallback only while trusted publishing is not configured: an
+# `NPM_TOKEN` secret on the `npm` environment (granular, publish-only, short expiry); delete it once
+# trusted publishing works.
+#
+# Triggers: pushing a `vX.Y.Z` tag (publishes), or a manual run (dry run by default).
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Dry run (npm publish --dry-run)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Verify, build and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      published: ${{ steps.meta.outputs.published }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Commit must be on origin/main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::$GITHUB_SHA is not on origin/main; refusing to publish"; exit 1
+          fi
+
+      # No dependency cache in the release pipeline (cache poisoning).
+      - name: Setup Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Version metadata
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          name="$(node -p 'require("./package.json").name')"
+          version="$(node -p 'require("./package.json").version')"
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::tag $REF_NAME does not match package.json version $version"; exit 1
+          fi
+          if npm view "$name@$version" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$name@$version is already on npm; the publish job will be skipped"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Verify (type-check, lint, test, build)
+        run: npm run prepublishOnly
+
+      - name: Smoke checks
+        run: |
+          node scripts/smoke-dist.cjs
+          node scripts/check-prod-bundle.mjs
+
+      - name: Pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg"
+          npm pack --pack-destination "$RUNNER_TEMP/pkg"
+          ls -l "$RUNNER_TEMP/pkg"
+
+      - name: Upload tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/pkg/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish (trusted publishing)
+    needs: build
+    if: needs.build.outputs.published != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Add required reviewers / a `main`-and-tags-only deployment rule to this environment.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) + provenance
+    steps:
+      - name: Setup Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Check npm version (trusted publishing needs >= 11.5.1)
+        run: |
+          npm --version
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); if (a<11||(a===11&&(b<5||(b===5&&c<1)))) { console.error("npm >= 11.5.1 required"); process.exit(1); }' "$(npm --version)"
+
+      - name: Download tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/pkg
+
+      - name: Publish
+        env:
+          # Manual runs default to a dry run; tag pushes publish.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+          # Empty when the secret is not set: npm then authenticates with OIDC.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -- "$RUNNER_TEMP"/pkg/*.tgz
+          [ "$#" -eq 1 ] || { echo "::error::expected exactly one tarball, found $#"; exit 1; }
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish "$1" --ignore-scripts --provenance --access public --dry-run
+          else
+            npm publish "$1" --ignore-scripts --provenance --access public
+          fi

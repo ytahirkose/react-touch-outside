@@ -2,22 +2,28 @@ name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     name: Node ${{ matrix.node-version }} / React ${{ matrix.react }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     strategy:
       fail-fast: false
       matrix:
-        node-version: [20, 22, 24]
+        # Supported Node lines (Dec 2026): 22 and 24 maintenance LTS, 26 active LTS.
+        node-version: [22, 24, 26]
         react: [19]
         include:
           - node-version: 22
@@ -25,20 +31,25 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
+      # Dependency install scripts are not needed (esbuild ships its binary as an optional dep).
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Install React ${{ matrix.react }}
         if: matrix.react != 19
-        run: npm install --no-save react@${{ matrix.react }} react-dom@${{ matrix.react }}
+        env:
+          REACT_VERSION: ${{ matrix.react }}
+        run: npm install --no-save --ignore-scripts "react@$REACT_VERSION" "react-dom@$REACT_VERSION"
 
       - name: Run type checking
         run: npm run type-check
@@ -78,59 +89,73 @@ jobs:
 
       - name: Lint package metadata (publint, attw)
         run: |
-          npx --yes publint
-          npx --yes @arethetypeswrong/cli --pack . --exclude-entrypoints ./llms.txt ./llms-full.txt
+          npx --yes publint@0.3.25
+          npx --yes @arethetypeswrong/cli@0.18.6 --pack . --exclude-entrypoints ./llms.txt ./llms-full.txt
 
-  node18-dist-smoke:
-    name: Node 18 dist smoke (engines >=18)
+  old-node-dist-smoke:
+    name: Node ${{ matrix.node-version }} dist smoke (engines >=18)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # End-of-life lines still covered by `engines` (the dev toolchain needs Node >= 20.19).
+        node-version: [18, 20]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22 (build toolchain needs >=20.19)
-        uses: actions/setup-node@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+
+      - name: Setup Node.js 24 (build toolchain)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
           cache: npm
 
       - name: Install and build
-        run: npm ci && npm run build
+        run: npm ci --ignore-scripts && npm run build
 
-      - name: Setup Node.js 18
-        uses: actions/setup-node@v4
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 18
+          node-version: ${{ matrix.node-version }}
+          package-manager-cache: false
 
-      - name: Run dist smoke on Node 18
+      - name: Run dist smoke
         run: node scripts/smoke-dist.cjs
 
   legacy-react:
     name: React ${{ matrix.react }} smoke (peer react >=16.8)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         react: ['16.8.0', '17.0.2']
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
           cache: npm
 
       - name: Install, build and pack
-        run: npm ci && npm run build && npm pack --silent
+        run: npm ci --ignore-scripts && npm run build && npm pack --silent
 
       - name: Install the packed package with React ${{ matrix.react }}
+        env:
+          REACT_VERSION: ${{ matrix.react }}
         run: |
           mkdir -p "$RUNNER_TEMP/legacy"
           cd "$RUNNER_TEMP/legacy"
           npm init -y > /dev/null
-          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/react-touch-outside-*.tgz react@${{ matrix.react }} react-dom@${{ matrix.react }} jsdom@26
+          npm install --no-audit --no-fund --ignore-scripts "$GITHUB_WORKSPACE"/react-touch-outside-*.tgz "react@$REACT_VERSION" "react-dom@$REACT_VERSION" jsdom@26
 
       - name: Run legacy React smoke
         working-directory: ${{ runner.temp }}/legacy

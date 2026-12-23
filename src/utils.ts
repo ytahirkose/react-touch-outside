@@ -269,7 +269,7 @@ function matchesBranchAttribute(target: EventTarget | null, event?: Event): bool
     visited.add(current);
     const el = isDomElement(current) ? current : current.parentElement;
     if (el) {
-      let nearest: Element | null = null;
+      let nearest: Element | null;
       try {
         nearest = el.closest(BRANCH_ANY_SELECTOR);
       } catch {

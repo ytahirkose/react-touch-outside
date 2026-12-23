@@ -49,6 +49,29 @@ describe('layers whose element renders into another document', () => {
     expect(log).toEqual(['pointer', 'escape']);
   });
 
+  it('with a stacked main-document layer open, the frame layer (top) is dismissed first (1.8.1)', () => {
+    const { doc } = mountFrame();
+    const log: string[] = [];
+    let setOpen!: (open: boolean) => void;
+    function Main() {
+      const ref = useRef<HTMLDivElement>(null);
+      useDismissableLayer(ref, () => log.push('main'));
+      return <div ref={ref}>main layer</div>;
+    }
+    function Popover() {
+      const [open, set] = useState(false);
+      setOpen = set;
+      const ref = useRef<HTMLDivElement>(null);
+      useDismissableLayer(ref, () => log.push('frame'));
+      return open ? createPortal(<div ref={ref}>popover</div>, doc.body) : null;
+    }
+    render(<Main />);
+    render(<Popover />);
+    act(() => setOpen(true));
+    clickAndEscape(document, window);
+    expect(log).toEqual(['frame', 'frame']);
+  });
+
   it('workaround: calling the hook in a component rendered inside the frame dismisses on frame events', () => {
     const { doc, win } = mountFrame();
     const log: string[] = [];

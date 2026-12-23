@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-22
+
+### Fixes
+- **Shared registry validation:** a value under `Symbol.for('react-touch-outside.registry.v1')` whose collections lacked `get` / `set` (e.g. a `Set`), whose render counter was not a finite number, or whose stack had a non-function `subscribe` was adopted, and every `stack: true` layer then threw on mount. Such values are now treated as incompatible: that copy uses a private registry (as documented), and an existing value is still never overwritten.
+- **Performance with many stacked layers:** every mounted, non-top layer of a stack re-scanned the stack for each outside click / `Escape` (O(n²) per event). The topmost live layer is now computed once per event and stack (recomputed if the stack size changes during dispatch). jsdom, 3000 always-mounted `stack: true` layers: ~220 ms → ~15 ms per outside click. Behaviour is unchanged; focus-outside and iframe checks still read the stack when they run.
+
+### Tooling / supply chain
+- New `publish.yml`: releases go through npm trusted publishing (OIDC) with provenance. The tarball is built and packed without OIDC permissions and published by a separate job in the `npm` environment (`id-token: write`, `--ignore-scripts`); the commit must be on `main`, a tag must match the version, and an already-published version is skipped. See `RELEASING.md`.
+- CI: every action pinned by commit SHA (current majors on the Node 24 action runtime), `persist-credentials: false`, job timeouts, concurrency, installs with `--ignore-scripts`. Tests run on Node 22, 24 and 26 (+ React 18); the build is smoke-tested on end-of-life Node 18 and 20 because `engines` stays `>=18`. Pages: write permissions only on the deploy job, built on Node 24.
+- Dependabot for npm dev dependencies and GitHub Actions (grouped, 7-day cooldown, 30 days for majors).
+- Dev dependencies: `@types/react` 19.3.4, `typescript-eslint` 8.77.0. `npm audit`: 0 vulnerabilities.
+
+### Docs
+- SECURITY.md: supported Node versions, release / provenance policy, script-dispatched (untrusted) events and registry trust notes. New `RELEASING.md`.
+
 ## [1.8.0] - 2026-12-22
 
 ### Behaviour changes

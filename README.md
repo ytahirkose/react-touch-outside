@@ -127,7 +127,7 @@ export function StackedModal({ onClose }: { onClose: (reason: TouchOutsideReason
 | `TAP_MOVE_THRESHOLD_PX` | `10` | — | Default tap travel |
 | Utilities | functions | — | `isScrollbarEvent`, `containsElement`, `isElementIgnored`, `isTargetIgnored`, `isDomNode`, `isDomElement`, `isReactNative`, `isWeb`, `debounce`, `getDefaultEventType` |
 
-Requires React `>=16.8` (CI smoke-tests 16.8, 17, 18 and 19) and works on Node `>=18` for SSR.
+Requires React `>=16.8` (CI smoke-tests 16.8, 17, 18 and 19) and works on Node `>=18` for SSR (CI tests Node 22, 24 and 26 and smoke-tests the build on Node 18 and 20).
 
 ## Migrating from other click-outside hooks
 

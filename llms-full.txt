@@ -2,7 +2,7 @@
 
 > Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking, cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
 
-Version: 1.8.0
+Version: 1.8.1
 License: MIT
 Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`); Node `>=18` for SSR
 Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/index.d.ts` / `./dist/index.d.cts`)
@@ -140,7 +140,7 @@ const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reas
 
 ---
 
-# Full guide (docs/GUIDE.md, v1.8.0)
+# Full guide (docs/GUIDE.md, v1.8.1)
 
 # react-touch-outside — Full Guide
 
@@ -491,13 +491,13 @@ Notes:
 
 - **SSR Safe:** Guards `window`, `document`, and `navigator` cleanly (`renderToString` works without side effects).
 - **RSC Compatible:** Built bundles carry the `"use client";` directive.
-- **Bundle Size:** ~7.4 KB gzipped in a production bundle (whole package incl. React Native provider; development warnings are stripped when `process.env.NODE_ENV` is `'production'`); the published `dist/index.js` is ~8.3 KB gzipped / ~23.4 KB minified — tree-shakeable (`sideEffects: false`), 0 dependencies.
+- **Bundle Size:** ~7.5 KB gzipped in a production bundle (whole package incl. React Native provider; development warnings are stripped when `process.env.NODE_ENV` is `'production'`); the published `dist/index.js` is ~8.4 KB gzipped / ~23.8 KB minified — tree-shakeable (`sideEffects: false`), 0 dependencies.
 - **One shared stack per page:** the ESM and CJS builds (and other installed or separately bundled 1.8+ copies, e.g. micro-frontends) share `defaultLayerStack` (`stack: true`) through a versioned `globalThis` registry, so mixed module formats still coordinate. To keep one app's layers independent of another's, give it its own `createLayerStack()`.
-- **React:** `>=16.8` (hooks; CI smoke-tests 16.8 and 17, full tests on 18 and 19). **Node:** `>=18` for SSR (CI smoke-tests the build on Node 18). The build uses `React.createElement` only (no `react/jsx-runtime`), and public types avoid `React.JSX`, so older `@types/react` work too.
+- **React:** `>=16.8` (hooks; CI smoke-tests 16.8 and 17, full tests on 18 and 19). **Node:** `>=18` for SSR (CI tests Node 22, 24 and 26 and smoke-tests the build on end-of-life Node 18 and 20). The build uses `React.createElement` only (no `react/jsx-runtime`), and public types avoid `React.JSX`, so older `@types/react` work too.
 
 ---
 
-# Public TypeScript declarations (dist/index.d.ts, v1.8.0)
+# Public TypeScript declarations (dist/index.d.ts, v1.8.1)
 
 ```ts
 import React, { RefObject } from 'react';

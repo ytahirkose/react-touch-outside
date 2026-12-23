@@ -12,7 +12,7 @@
 - New `publish.yml`: releases go through npm trusted publishing (OIDC) with provenance. The tarball is built and packed without OIDC permissions and published by a separate job in the `npm` environment (`id-token: write`, `--ignore-scripts`); the commit must be on `main`, a tag must match the version, and an already-published version is skipped. See `RELEASING.md`.
 - CI: every action pinned by commit SHA (current majors on the Node 24 action runtime), `persist-credentials: false`, job timeouts, concurrency, installs with `--ignore-scripts`. Tests run on Node 22, 24 and 26 (+ React 18); the build is smoke-tested on end-of-life Node 18 and 20 because `engines` stays `>=18`. Pages: write permissions only on the deploy job, built on Node 24.
 - Dependabot for npm dev dependencies and GitHub Actions (grouped, 7-day cooldown, 30 days for majors).
-- Dev dependencies: `@types/react` 19.3.4, `typescript-eslint` 8.77.0. `npm audit`: 0 vulnerabilities.
+- Dev dependencies: `@types/react` ^19.3.4, `typescript-eslint` ^8.76.0 (both published 2026-12-14). The lockfile was resolved with `npm install --before=2026-12-16`, so no resolved package is younger than the 7-day cooldown (checked against the registry; this also moved `tinyexec` from 1.6.0 back to 1.5.1). `npm audit`: 0 vulnerabilities.
 
 ### Docs
 - SECURITY.md: supported Node versions, release / provenance policy, script-dispatched (untrusted) events and registry trust notes. New `RELEASING.md`.

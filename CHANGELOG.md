@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.8.4] - 2026-12-25
+
+### Fixed
+- Subtract computed left and right border widths when measuring RTL container scrollbars in `isScrollbarEvent`.
+- Track `handledStacks` per `Gesture` in `TouchOutsideProvider` so mixed `touchstart`/`touchend` layers do not double-dismiss on one tap.
+- Clear `openingEventRef` when disabled and in a microtask after activation so reused event objects can still dismiss.
+- Updated `llms.txt`, `llms-full.txt`, `AGENTS.md`, and streamlined `README.md`.
+
 ## [1.8.3] - 2026-12-24
 
 ### Fixed

@@ -562,6 +562,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
   useEffect(() => {
     if (!enabled) {
       activatedRef.current = false;
+      openingEventRef.current = null;
       return;
     }
 
@@ -601,7 +602,15 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     // Only on activation, not when the listeners are re-attached because an option changed.
     if (!activatedRef.current) {
       activatedRef.current = true;
-      openingEventRef.current = ownerWin?.event ?? null;
+      const opening = ownerWin?.event ?? null;
+      openingEventRef.current = opening;
+      if (opening) {
+        Promise.resolve().then(() => {
+          if (openingEventRef.current === opening) {
+            openingEventRef.current = null;
+          }
+        });
+      }
     }
     const handleEvent = (event: Event) => {
       if (event !== openingEventRef.current) handleInteraction(event);

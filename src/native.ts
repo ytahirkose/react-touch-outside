@@ -56,6 +56,7 @@ interface Gesture {
   x: number;
   y: number;
   inside: Set<LayerId>;
+  handledStacks: Set<LayerStack>;
 }
 
 export interface TouchOutsideRegistry {
@@ -141,7 +142,6 @@ export function TouchOutsideProvider({
   );
 
   const dispatch = useCallback((trigger: NativeTrigger, gesture: Gesture, event: any) => {
-    const handledStacks = new Set<LayerStack>();
     for (const layer of Array.from(layersRef.current.values())) {
       if (!layer.isEnabled() || !layer.triggers().has(trigger)) {
         continue;
@@ -149,10 +149,10 @@ export function TouchOutsideProvider({
       const inside = gesture.inside.has(layer.id);
       const stack = layer.getStack();
       if (!inside && stack) {
-        if (handledStacks.has(stack) || !stack.isTop(layer.id)) {
+        if (gesture.handledStacks.has(stack) || !stack.isTop(layer.id)) {
           continue;
         }
-        handledStacks.add(stack);
+        gesture.handledStacks.add(stack);
       }
       layer.handle(event, inside);
     }
@@ -163,7 +163,12 @@ export function TouchOutsideProvider({
       wrapperProps.onTouchStartCapture?.(event);
       event?.persist?.();
       const point = getTouchPoint(event?.nativeEvent);
-      const gesture: Gesture = { x: point.x, y: point.y, inside: new Set() };
+      const gesture: Gesture = {
+        x: point.x,
+        y: point.y,
+        inside: new Set(),
+        handledStacks: new Set()
+      };
       gesturesRef.current.set(point.id, gesture);
       // Children's onTouchStartCapture handlers run synchronously after this one during the same
       // dispatch and mark the gesture as inside their layer. Evaluate once the dispatch is over.

@@ -27,7 +27,7 @@ Run from the package root (the repository root):
 - `scripts/check-prod-bundle.mjs` — bundles `dist/index.js` with `NODE_ENV=production` and fails if any development warning text is left; prints raw / production sizes
 - `scripts/smoke-legacy-react.cjs` — React 16.8 / 17 smoke against the packed package (see CI)
 - `demo/index.html` — GitHub Pages demo (loads `dist/index.js`; React from esm.sh)
-- `src/index.test.tsx`, `src/regressions.test.tsx`, `src/v16.test.tsx`, `src/v17.test.tsx`, `src/v18.test.tsx`, `src/r3.test.tsx` — Vitest + Testing Library test suites (must also pass on React 18: CI runs a React 18 job; use `it.runIf` for React-19-only behaviour and filter React 18's dev `'error'` listeners when counting `addEventListener` calls)
+- `src/index.test.tsx`, `src/regressions.test.tsx`, `src/v16.test.tsx`, `src/v17.test.tsx`, `src/v18.test.tsx`, `src/r3.test.tsx`, `src/r4.test.tsx`, `src/v183.test.tsx` — Vitest + Testing Library test suites (must also pass on React 18: CI runs a React 18 job; use `it.runIf` for React-19-only behaviour and filter React 18's dev `'error'` listeners when counting `addEventListener` calls)
 
 ## Non-Negotiable Invariants
 

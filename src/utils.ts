@@ -417,7 +417,16 @@ export function isScrollbarEvent(event: Event): boolean {
   const canScrollX = clientWidth > 0 && scrollWidth > clientWidth;
   if (canScrollY) {
     if (isRtl()) {
-      const scrollbarWidth = (offsetWidth ?? 0) - clientWidth;
+      let borderX = 0;
+      try {
+        const cs = el.ownerDocument?.defaultView?.getComputedStyle?.(el);
+        if (cs) {
+          borderX = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+        }
+      } catch {
+        // ignore style errors
+      }
+      const scrollbarWidth = Math.max(0, (offsetWidth ?? 0) - clientWidth - borderX);
       if (scrollbarWidth > 0 && offsetX <= scrollbarWidth) {
         return true;
       }

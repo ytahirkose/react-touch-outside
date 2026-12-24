@@ -78,3 +78,116 @@ describe('1.8.3: mouse events after a long touch', () => {
     }
   });
 });
+
+describe('review fixes: RTL scrollbar border, native mixed triggers, openingEventRef reset', () => {
+  it('subtracts left and right border widths from RTL container scrollbar width', async () => {
+    const { isScrollbarEvent } = await import('./utils');
+    const div = document.createElement('div');
+    div.style.direction = 'rtl';
+    div.style.borderLeftWidth = '10px';
+    div.style.borderRightWidth = '10px';
+    document.body.appendChild(div);
+    Object.defineProperty(div, 'offsetWidth', { configurable: true, value: 220 });
+    Object.defineProperty(div, 'clientWidth', { configurable: true, value: 200 });
+    Object.defineProperty(div, 'clientHeight', { configurable: true, value: 100 });
+    Object.defineProperty(div, 'scrollHeight', { configurable: true, value: 300 });
+    Object.defineProperty(div, 'scrollWidth', { configurable: true, value: 200 });
+    try {
+      // offsetWidth - clientWidth - borders = 0, so a click at offsetX=5 is content, not scrollbar
+      const ev = { target: div, offsetX: 5, offsetY: 10 } as unknown as MouseEvent;
+      expect(isScrollbarEvent(ev)).toBe(false);
+    } finally {
+      div.remove();
+    }
+  });
+
+  it('TouchOutsideProvider does not dismiss two stacked layers on one tap with mixed triggers', async () => {
+    const { TouchOutsideProvider, useTouchOutsideNative } = await import('./native');
+    const { createLayerStack } = await import('./layerStack');
+    const stack = createLayerStack();
+    const onInner = vi.fn();
+    const onOuter = vi.fn();
+    function Inner() {
+      const { ref } = useTouchOutsideNative<HTMLDivElement>(onInner, {
+        eventType: 'touchstart',
+        stack
+      });
+      return <div ref={ref} data-testid="inner" />;
+    }
+    function Outer() {
+      const { ref } = useTouchOutsideNative<HTMLDivElement>(onOuter, {
+        eventType: 'touchend',
+        stack
+      });
+      return (
+        <div ref={ref} data-testid="outer">
+          <Inner />
+        </div>
+      );
+    }
+    const { getByTestId } = render(
+      <TouchOutsideProvider wrapperProps={{ 'data-testid': 'root' }}>
+        <Outer />
+      </TouchOutsideProvider>
+    );
+    const root = getByTestId('root');
+    const touchEvent = (type: string) => ({
+      nativeEvent: { identifier: 1, pageX: 0, pageY: 0, touches: [{ identifier: 1, pageX: 0, pageY: 0 }], changedTouches: [{ identifier: 1, pageX: 0, pageY: 0 }] },
+      persist() {},
+      type
+    });
+    await act(async () => {
+      fireEvent.touchStart(root, touchEvent('touchstart'));
+      await Promise.resolve();
+      fireEvent.touchEnd(root, touchEvent('touchend'));
+    });
+    expect(onInner).toHaveBeenCalledTimes(1);
+    expect(onOuter).toHaveBeenCalledTimes(0);
+  });
+
+  it('clears openingEventRef when disabled and after microtask so a reused event object dismisses', async () => {
+    const onOutside = vi.fn();
+    function Controlled({ enabled }: { enabled: boolean }) {
+      const { ref } = useTouchOutside<HTMLDivElement>(onOutside, { enabled, eventType: 'click' });
+      return <div ref={ref}>layer</div>;
+    }
+
+    const reused = new MouseEvent('click', { bubbles: true });
+    const origEvent = Object.getOwnPropertyDescriptor(window, 'event');
+    const setWindowEvent = (ev: Event | undefined) => {
+      Object.defineProperty(window, 'event', { configurable: true, get: () => ev });
+    };
+
+    try {
+      setWindowEvent(reused);
+      const { rerender } = render(<Controlled enabled={true} />);
+      // Still same synchronous turn as activation: opening event is ignored
+      window.dispatchEvent(reused);
+      expect(onOutside).toHaveBeenCalledTimes(0);
+
+      // Disabling clears openingEventRef; re-enabling without window.event lets reused dismiss
+      rerender(<Controlled enabled={false} />);
+      setWindowEvent(undefined);
+      rerender(<Controlled enabled={true} />);
+      window.dispatchEvent(reused);
+      expect(onOutside).toHaveBeenCalledTimes(1);
+
+      // Microtask clearing also releases openingEventRef even without disabling
+      rerender(<Controlled enabled={false} />);
+      setWindowEvent(reused);
+      rerender(<Controlled enabled={true} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      setWindowEvent(undefined);
+      window.dispatchEvent(reused);
+      expect(onOutside).toHaveBeenCalledTimes(2);
+    } finally {
+      if (origEvent) {
+        Object.defineProperty(window, 'event', origEvent);
+      } else {
+        delete (window as unknown as Record<string, unknown>).event;
+      }
+    }
+  });
+});

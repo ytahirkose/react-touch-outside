@@ -9,7 +9,7 @@ Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/i
 
 ## Core Exports
 
-- `useTouchOutside<T extends Element = HTMLDivElement>(callback, options?) => { ref, isInside, isOutside }` (SVG elements OK)
+- `useTouchOutside<T extends Element = HTMLDivElement>(callback, options?) => { ref, isInside, isOutside }` (named + default export; SVG elements OK)
   - `callback: (event: Event, reason: TouchOutsideReason) => void`
 - `useDismissableLayer<T extends Element = HTMLElement>(ref, onDismiss, options?) => { isTopLayer, depth }`
   - Defaults: `stack: true`, `enableEscape: true`
@@ -21,7 +21,7 @@ Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/i
 - `createLayerStack() => LayerStack` / `defaultLayerStack` — isolated or shared LIFO layer stacks (create once: module scope or `useState(() => createLayerStack())`)
 - `BRANCH_ATTRIBUTE` — `'data-touch-outside-branch'` (set value to `"false"` to opt a subtree out)
 - `TAP_MOVE_THRESHOLD_PX` — `10`
-- Types: `TouchOutsideReason`, `TouchOutsideCallback`, `TouchOutsideEventType`, `TouchOutsideOptions`, `UseTouchOutsideOptions`, `DismissableLayerReturn`, `TouchOutsideReturn`, `TouchOutsideHook`, `TouchOutsideNativeOptions`, `TouchOutsideNativeReturn`, `TouchOutsideProps`, `TouchOutsideRef`, `TouchOutsideNativeProps`, `LayerStack`, `LayerId`
+- Types: `TouchOutsideReason`, `TouchOutsideCallback`, `TouchOutsideEventType`, `TouchOutsideOptions`, `UseTouchOutsideOptions`, `DismissableLayerReturn`, `TouchOutsideReturn`, `TouchOutsideHook`, `TouchOutsideNativeOptions`, `TouchOutsideNativeReturn`, `TouchOutsideProps`, `TouchOutsideProviderProps`, `TouchOutsideRef`, `TouchOutsideNativeProps`, `LayerStack`, `LayerId`
 - Utilities: `isReactNative`, `isWeb`, `isDomNode`, `isDomElement`, `debounce`, `containsElement`, `isElementIgnored`, `isTargetIgnored`, `isScrollbarEvent`, `getDefaultEventType`
 
 ## Dismiss Reasons (`TouchOutsideReason`)

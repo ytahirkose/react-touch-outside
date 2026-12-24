@@ -167,7 +167,7 @@
     }
 
     @media (max-width: 920px) {
-      .layout { grid-template-columns: 1fr; }
+      .layout { grid-template-columns: minmax(0, 1fr); }
     }
 
     .card {
@@ -282,7 +282,7 @@
     }
 
     @media (max-width: 720px) {
-      .arena { grid-template-columns: 1fr; }
+      .arena { grid-template-columns: minmax(0, 1fr); }
     }
 
     .monitored-card {
@@ -413,7 +413,7 @@
       <div>
         <div class="brand-row">
           <h1>react-touch-outside</h1>
-          <span class="pill accent">v1.8.2</span>
+          <span class="pill accent">v1.8.3</span>
           <span class="pill info">~7.4 KB gzipped (prod) · 0 deps</span>
           <span class="pill" id="runtime-badge">Initializing...</span>
         </div>

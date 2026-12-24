@@ -2,7 +2,7 @@
 
 > Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking (open shadow roots), cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
 
-Version: 1.8.2
+Version: 1.8.3
 License: MIT
 Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`); Node `>=18` for SSR
 Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/index.d.ts` / `./dist/index.d.cts`)
@@ -140,7 +140,7 @@ const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reas
 
 ---
 
-# Full guide (docs/GUIDE.md, v1.8.2)
+# Full guide (docs/GUIDE.md, v1.8.3)
 
 # react-touch-outside — Full Guide
 
@@ -427,7 +427,7 @@ useDismissableLayer(refs.floating, close, { enabled: open, ignoreRefs: [refs.dom
 
 | Symptom | Cause / fix |
 | --- | --- |
-| Closes immediately when the trigger button is clicked | The trigger is outside the layer: add it to `ignoreRefs`, or toggle with `setOpen((v) => !v)` only from the trigger. |
+| Closes immediately when the trigger button is clicked | Pass `enabled: open` (≥1.8.3 then ignores the click that opened the layer). Add the trigger to `ignoreRefs` when it toggles the layer, when the hook is always enabled, or inside a shadow root. |
 | Portaled submenu click closes the parent menu | Add the portal ref to `branchRefs`, or put `data-touch-outside-branch` on the portal root. |
 | Parent overlay ignores outside clicks while a child is open | Both use `stack`; only the top layer dismisses. Close the child first, or give the child `enabled: open`. |
 | Fires twice on mobile | Use the default `'click'` mode, or upgrade to ≥1.7.0 for `['mousedown', 'touchstart']`. |
@@ -512,7 +512,7 @@ Notes:
 
 ---
 
-# Public TypeScript declarations (dist/index.d.ts, v1.8.2)
+# Public TypeScript declarations (dist/index.d.ts, v1.8.3)
 
 ```ts
 import React, { RefObject } from 'react';

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-24
+
+### Fixed
+- **The click that opens a layer no longer closes it.** With `<button onClick={() => setOpen(true)}>` and `useTouchOutside(() => setOpen(false), { enabled: open })`, React attached the listener while that click was still on its way to `window`, so the layer closed at once unless the trigger was in `ignoreRefs`. This also affected layers opened from inside another layer. A trigger that *toggles* the layer still belongs in `ignoreRefs`.
+- `eventType: ['mousedown', 'touchstart']` fired twice when the finger was held longer than 500 ms.
+
 ## [1.8.2] - 2026-12-23
 
 No runtime behaviour changes.

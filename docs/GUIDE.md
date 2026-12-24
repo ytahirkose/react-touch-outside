@@ -283,7 +283,7 @@ useDismissableLayer(refs.floating, close, { enabled: open, ignoreRefs: [refs.dom
 
 | Symptom | Cause / fix |
 | --- | --- |
-| Closes immediately when the trigger button is clicked | The trigger is outside the layer: add it to `ignoreRefs`, or toggle with `setOpen((v) => !v)` only from the trigger. |
+| Closes immediately when the trigger button is clicked | Pass `enabled: open` (≥1.8.3 then ignores the click that opened the layer). Add the trigger to `ignoreRefs` when it toggles the layer, when the hook is always enabled, or inside a shadow root. |
 | Portaled submenu click closes the parent menu | Add the portal ref to `branchRefs`, or put `data-touch-outside-branch` on the portal root. |
 | Parent overlay ignores outside clicks while a child is open | Both use `stack`; only the top layer dismisses. Close the child first, or give the child `enabled: open`. |
 | Fires twice on mobile | Use the default `'click'` mode, or upgrade to ≥1.7.0 for `['mousedown', 'touchstart']`. |

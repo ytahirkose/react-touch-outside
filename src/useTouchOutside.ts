@@ -555,8 +555,13 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
   const eventKey = Array.isArray(eventType) ? eventType.join(',') : eventType;
 
   // Set up pointer/mouse/touch event listeners on the element's ownerDocument/defaultView
+  /** The layer is listening; `openingEventRef` is the event that activated it. */
+  const activatedRef = useRef(false);
+  const openingEventRef = useRef<Event | null>(null);
+
   useEffect(() => {
     if (!enabled) {
+      activatedRef.current = false;
       return;
     }
 
@@ -590,6 +595,28 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     const tracksClick = eventList.has('click');
     const needsPressGuard = tracksClick || eventList.has('mouseup');
     tracksClickRef.current = tracksClick;
+
+    // React runs this effect while the event that enabled the layer (`onClick={() => setOpen(true)}`)
+    // is still on its way to `window`: that event opened the layer and must not dismiss it.
+    // Only on activation, not when the listeners are re-attached because an option changed.
+    if (!activatedRef.current) {
+      activatedRef.current = true;
+      openingEventRef.current = ownerWin?.event ?? null;
+    }
+    const handleEvent = (event: Event) => {
+      if (event !== openingEventRef.current) handleInteraction(event);
+    };
+    // Compatibility mouse events follow the *end* of a touch, however long the finger was held
+    const tracksTouchEnd =
+      eventList.has('touchstart') &&
+      !eventList.has('touchend') &&
+      [...eventList].some((type) => COMPAT_MOUSE_EVENTS.has(type));
+    const handleTouchRelease = () => {
+      const now = Date.now();
+      if (lastTouchTimeRef.current > 0) lastTouchTimeRef.current = now;
+      const stackTouch = activeStackRef.current && stackLastTouchDismissTime.get(activeStackRef.current);
+      if (stackTouch) stackTouch.time = now;
+    };
 
     const tapEvents =
       tracksClick && !eventList.has('touchstart') && !eventList.has('touchend')
@@ -653,7 +680,10 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       const isTouchEvent = evt === 'touchstart' || evt === 'touchend';
       const listenerOptions: boolean | AddEventListenerOptions =
         isTouchEvent && !stopPropagation ? { capture, passive: true } : capture;
-      addEventListener(target, evt, handleInteraction, listenerOptions);
+      addEventListener(target, evt, handleEvent, listenerOptions);
+    }
+    if (tracksTouchEnd) {
+      addEventListener(target, 'touchend', handleTouchRelease, { capture: true, passive: true });
     }
     for (const evt of tapEvents) {
       // Tap tracking never calls preventDefault(), so these listeners are always passive.
@@ -669,7 +699,10 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
         removeEventListener(target, 'pointercancel', handlePressCancel, true);
       }
       for (const evt of eventList) {
-        removeEventListener(target, evt, handleInteraction, capture);
+        removeEventListener(target, evt, handleEvent, capture);
+      }
+      if (tracksTouchEnd) {
+        removeEventListener(target, 'touchend', handleTouchRelease, true);
       }
       for (const evt of tapEvents) {
         removeEventListener(target, evt, handleTapTouch, capture);

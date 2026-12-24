@@ -2,7 +2,7 @@
 
 > Zero-dependency React hook and component library (web + React Native) for detecting clicks, touches, pointer interactions, focus leaving, Escape key presses, and iframe focus outside elements — with nested LIFO `LayerStack` coordination, multi-ref / portal branch support, dismiss reason metadata, Shadow DOM `composedPath()` + host walking (open shadow roots), cross-realm safety, mobile tap deduplication, and `"use client";` RSC compatibility.
 
-Version: 1.8.4
+Version: 1.8.5
 License: MIT
 Dependencies: 0 runtime dependencies (peer: `react >=16.8.0`, optional `react-native >=0.60.0`); Node `>=18` for SSR
 Entrypoints: ESM (`./dist/index.js`), CJS (`./dist/index.cjs`), Types (`./dist/index.d.ts` / `./dist/index.d.cts`)
@@ -140,7 +140,7 @@ const { ref, touchProps } = useTouchOutsideNative((_event, reason) => close(reas
 
 ---
 
-# Full guide (docs/GUIDE.md, v1.8.4)
+# Full guide (docs/GUIDE.md, v1.8.5)
 
 # react-touch-outside — Full Guide
 
@@ -512,7 +512,7 @@ Notes:
 
 ---
 
-# Public TypeScript declarations (dist/index.d.ts, v1.8.4)
+# Public TypeScript declarations (dist/index.d.ts, v1.8.5)
 
 ```ts
 import React, { RefObject } from 'react';

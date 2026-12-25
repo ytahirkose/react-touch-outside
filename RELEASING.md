@@ -1,6 +1,6 @@
 # Releasing react-touch-outside
 
-Releases are published by `.github/workflows/publish.yml` with **npm trusted publishing (OIDC)**,
+Releases are published by `.github/workflows/release.yml` with **npm trusted publishing (OIDC)**,
 so every version carries an npm provenance attestation and no long-lived npm token is needed.
 
 ## One-time setup (repository owner) — all steps are required
@@ -11,7 +11,7 @@ branch. The npm trusted-publisher binding only checks the workflow file name and
 The GitHub settings below are what actually restrict publishing to `main`:
 
 1. npmjs.com → `react-touch-outside` → Settings → **Trusted publisher** → GitHub Actions:
-   owner `ytahirkose`, repository `react-touch-outside`, workflow `publish.yml`, environment `npm`.
+   owner `ytahirkose`, repository `react-touch-outside`, workflow `release.yml`, environment `npm`.
 2. Then, on the same page: "Require two-factor authentication and disallow tokens".
 3. GitHub → Settings → Environments → **create `npm`** with:
    - **Deployment branches and tags: "Selected branches and tags"** → branch `main` and tag

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.8.6] - 2026-12-25
+
+### Release Integrity
+- Add `npm audit` / `npm audit signatures` to CI and publish with npm OIDC Trusted Publishing and SLSA provenance.
+
 ## [1.8.5] - 2026-12-25
 
 ### Documentation

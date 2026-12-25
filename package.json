@@ -1,6 +1,6 @@
 {
   "name": "react-touch-outside",
-  "version": "1.8.5",
+  "version": "1.8.6",
   "description": "A modern, performant React hook and component for detecting clicks/touches outside of elements. Works on the web and on React Native (via TouchOutsideProvider). Zero dependencies, TypeScript ready, tree-shakeable.",
   "keywords": [
     "react",

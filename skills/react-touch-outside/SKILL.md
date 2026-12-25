@@ -1,9 +1,11 @@
 ---
 name: react-touch-outside
-description: Use react-touch-outside (v1.8.6) to implement outside click/touch/focus/Escape/iframe dismissal, portaled branch regions, nested LIFO LayerStack overlays, Shadow DOM support, and React Native outside-touch detection with zero runtime dependencies.
+description: Use when a React or React Native app needs to close a dropdown, popover, menu or modal on an outside click, tap, focus change or Escape, or when code imports react-touch-outside. Shows which hook to pick, working examples and common mistakes.
 ---
 
-# react-touch-outside Skill
+# react-touch-outside
+
+Written for version 1.8.7.
 
 ## When to Choose Which Export
 
@@ -109,9 +111,10 @@ function Popover({ onClose }: { onClose: () => void }) {
 }
 ```
 
-## Pitfalls & Best Practices
+## Common mistakes
 
 - **Do not omit `touchProps` on React Native.** `ref` alone cannot intercept RN touches; always wrap the app root in `<TouchOutsideProvider as={View}>` and spread `{...touchProps}` (or use `<TouchOutsideNative as={View}>`).
+- **On React Native, `ignoreRefs` has no effect.** For a button that toggles the layer, spread the same `touchProps` on the button.
 - **Use `data-touch-outside-branch="false"` to opt a subtree out** of an enclosing branch marker.
 - **Avoid redundant `stopPropagation: true` for stacked layers.** `LayerStack` already tracks handled events per stack without starving unrelated `window`/`document` listeners.
 - **No memoization needed for inline callbacks or ref arrays.** `callback`, `onOutside`, `onInside`, `ignoreRefs`, `branchRefs`, `additionalRefs`, `ignoreSelector`, and `ignoreEvents` are synced via post-commit refs with zero listener churn.

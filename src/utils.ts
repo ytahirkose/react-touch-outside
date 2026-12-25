@@ -83,7 +83,8 @@ export function isDomElement(value: unknown): value is Element {
   );
 }
 
-function getShadowHost(node: Node): Node | null {
+/** @internal Host of the shadow root `node` is in, or `null`. */
+export function getShadowHost(node: Node): Node | null {
   if (typeof (node as { getRootNode?: unknown }).getRootNode !== 'function') {
     return null;
   }

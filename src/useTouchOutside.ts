@@ -40,6 +40,7 @@ import {
   isDetachedTarget,
   isScrollbarEvent,
   getDeepActiveElement,
+  getShadowHost,
   getDefaultEventType,
   addEventListener,
   removeEventListener
@@ -66,6 +67,9 @@ const scheduleMicrotask: (task: () => void) => void =
 /** Mouse events browsers synthesize after a touch (`mousedown` → `mouseup` → `click`). */
 const COMPAT_MOUSE_EVENTS = new Set(['mousedown', 'mouseup', 'click']);
 const POINTER_LIKE_EVENTS = new Set(['pointerdown', 'mousedown', 'mouseup', 'click']);
+
+/** Opening events after which the browser can still send mouse / click / focus events of that gesture. */
+const GESTURE_EVENT = /^(pointer|mouse|touch|focus)/;
 
 const { layerLiveness, stackTouchRecords: stackLastTouchDismissTime } = sharedRegistry;
 
@@ -238,8 +242,26 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
   /** `event.timeStamp` of the tracked press (stale origins are ignored). */
   const pressTimeRef = useRef(0);
   const pressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The tracked press opens a context menu; its `pointerup` may never arrive. */
+  const contextPressRef = useRef(false);
+  /** `timeStamp` of the last pointer click (a `<label>` click is repeated on its control). */
+  const lastClickTimeRef = useRef<number | null>(null);
   const tracksClickRef = useRef(false);
-  const tapStartRef = useRef<{ x: number; y: number; valid: boolean; inside: boolean } | null>(null);
+  const tapStartRef = useRef<{
+    x: number;
+    y: number;
+    valid: boolean;
+    inside: boolean;
+    covered: boolean;
+  } | null>(null);
+  /** Whether the listeners are attached since the layer was last enabled / shown. */
+  const activatedRef = useRef(false);
+  /** The event being dispatched when the layer was activated: it opened the layer. */
+  const openingEventRef = useRef<Event | null>(null);
+  /** Activation time of a layer in a shadow root, where `window.event` is `undefined`. */
+  const shadowOpeningTimeRef = useRef(-1);
+  /** An opening pointer / mouse / touch / focus event, kept until the next press or key. */
+  const openingGestureRef = useRef<{ type: string; path: EventTarget[] } | null>(null);
 
   useIsomorphicLayoutEffect(() => {
     callbackRef.current = callback;
@@ -363,6 +385,19 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       const isTouchEvent = event.type === 'touchstart' || event.type === 'touchend';
       const isInside = isEventTargetWithin(element, event.target, event);
       const isOutside = !isInside;
+      const pressOrigin = pressOriginRef.current;
+
+      // A click on a <label> is followed by a second click on its control, with the same
+      // timestamp (and `detail === 0` in Safari). It is one interaction, handled on the label.
+      if (event.type === 'click') {
+        if (event.timeStamp === lastClickTimeRef.current) {
+          if (isOutside) {
+            return;
+          }
+        } else if ((event as MouseEvent).detail !== 0) {
+          lastClickTimeRef.current = event.timeStamp;
+        }
+      }
 
       // A target removed from the document while this event was dispatched can no longer be
       // located (e.g. a portaled `branchRefs` submenu item that unmounted itself). For `click` /
@@ -373,7 +408,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       if (isOutside && isDetachedTarget(event.target)) {
         const pressedOutside =
           (event.type === 'click' || event.type === 'mouseup') &&
-          pressOriginRef.current === 'outside' &&
+          pressOrigin === 'outside' &&
           (event as MouseEvent).detail !== 0 &&
           event.timeStamp - pressTimeRef.current <= PRESS_ORIGIN_MAX_AGE_MS;
         if (!pressedOutside) {
@@ -431,7 +466,9 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
         if (pressStartedInsideRef.current) {
           pressStartedInsideRef.current = false;
           clearPressResetTimer();
-          if (isOutside) {
+          // After a right-click inside, a keyboard-activated click is not the end of that press.
+          const isStalePress = contextPressRef.current && (event as MouseEvent).detail === 0;
+          if (isOutside && !isStalePress) {
             return;
           }
         }
@@ -446,6 +483,15 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       if (isOutside) {
         if (currentStack) {
           if (isEventHandledByStack(currentStack, event) || !isEffectiveTop(currentStack, layerId)) {
+            return;
+          }
+          // The press began while another layer was on top (it closed since, e.g. on `pointerdown`
+          // or from its own click handler): one press never dismisses two layers.
+          if (
+            pressOrigin === 'covered' &&
+            (event.type === 'touchend' ||
+              (COMPAT_MOUSE_EVENTS.has(event.type) && (event as MouseEvent).detail !== 0))
+          ) {
             return;
           }
           // Mark the event as handled so lower layers sharing this stack skip it. We intentionally
@@ -487,6 +533,14 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     (event: Event) => {
       const touchEvent = event as TouchEvent;
       if (event.type === 'touchstart') {
+        // The touch that opened the layer (`touchstart` directly follows its `pointerdown`).
+        if (
+          event === openingEventRef.current ||
+          openingGestureRef.current?.type === 'pointerdown'
+        ) {
+          tapStartRef.current = null;
+          return;
+        }
         const point = touchEvent.touches?.[0] ?? touchEvent.changedTouches?.[0];
         const multiTouch = (touchEvent.touches?.length ?? 1) > 1;
         if (tapStartRef.current && multiTouch) {
@@ -498,7 +552,8 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
           x: point?.clientX ?? 0,
           y: point?.clientY ?? 0,
           valid: !multiTouch,
-          inside: Boolean(element && isEventTargetWithin(element, event.target, event))
+          inside: Boolean(element && isEventTargetWithin(element, event.target, event)),
+          covered: pressOriginRef.current === 'covered'
         };
         return;
       }
@@ -547,6 +602,9 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
         // Touch started inside the layer and lifted outside — avoid false dismissal.
         return;
       }
+      if (start.covered) {
+        pressOriginRef.current = 'covered';
+      }
       handleInteraction(event);
     },
     [elementRef, isEventTargetWithin, handleInteraction]
@@ -554,15 +612,21 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
 
   const eventKey = Array.isArray(eventType) ? eventType.join(',') : eventType;
 
-  // Set up pointer/mouse/touch event listeners on the element's ownerDocument/defaultView
-  /** The layer is listening; `openingEventRef` is the event that activated it. */
-  const activatedRef = useRef(false);
-  const openingEventRef = useRef<Event | null>(null);
+  // Runs before the listener effect. The cleanup also runs when React hides the tree
+  // (<Activity>), so showing it again counts as a new activation.
+  useEffect(
+    () => () => {
+      activatedRef.current = false;
+      lastClickTimeRef.current = null;
+      openingEventRef.current = null;
+      openingGestureRef.current = null;
+    },
+    [enabled]
+  );
 
+  // Set up pointer/mouse/touch event listeners on the element's ownerDocument/defaultView
   useEffect(() => {
     if (!enabled) {
-      activatedRef.current = false;
-      openingEventRef.current = null;
       return;
     }
 
@@ -604,17 +668,56 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       activatedRef.current = true;
       const opening = ownerWin?.event ?? null;
       openingEventRef.current = opening;
+      if (!opening && elementRef.current && getShadowHost(elementRef.current)) {
+        shadowOpeningTimeRef.current = ownerWin?.performance?.now() ?? -1;
+        setTimeout(() => {
+          shadowOpeningTimeRef.current = -1;
+        }, 0);
+      }
       if (opening) {
-        Promise.resolve().then(() => {
+        if (opening.type === 'click' && (opening as MouseEvent).detail !== 0) {
+          lastClickTimeRef.current = opening.timeStamp;
+        }
+        if (GESTURE_EVENT.test(opening.type)) {
+          openingGestureRef.current = {
+            type: opening.type,
+            path: opening.composedPath?.() ?? []
+          };
+        }
+        // Not a microtask: browsers run microtasks between two listeners of the same event, so
+        // the reference would be gone before the event reaches `window`.
+        setTimeout(() => {
           if (openingEventRef.current === opening) {
             openingEventRef.current = null;
+            lastClickTimeRef.current = null;
           }
-        });
+        }, 0);
       }
     }
+    // A layer opened on `pointerdown`, `mousedown` or `focus` still gets the rest of that gesture
+    // (`mouseup`, `click`). Script-dispatched events without a pointer have `detail === 0`.
     const handleEvent = (event: Event) => {
-      if (event !== openingEventRef.current) handleInteraction(event);
+      if (
+        event === openingEventRef.current ||
+        event.timeStamp <= shadowOpeningTimeRef.current
+      ) {
+        return;
+      }
+      if (
+        openingGestureRef.current &&
+        COMPAT_MOUSE_EVENTS.has(event.type) &&
+        (event as MouseEvent).detail !== 0
+      ) {
+        return;
+      }
+      handleInteraction(event);
     };
+    const endOpeningGesture = (event: Event) => {
+      if (event !== openingEventRef.current) {
+        openingGestureRef.current = null;
+      }
+    };
+    const tracksOpeningGesture = openingGestureRef.current !== null;
     // Compatibility mouse events follow the *end* of a touch, however long the finger was held
     const tracksTouchEnd =
       eventList.has('touchstart') &&
@@ -634,6 +737,11 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
 
     const handlePressStart = (event: Event) => {
       clearPressResetTimer();
+      const { button, ctrlKey } = event as MouseEvent;
+      lastClickTimeRef.current = null;
+      contextPressRef.current = button === 2 || (button === 0 && ctrlKey);
+      const coveredAtPointerDown =
+        event.type === 'mousedown' && pressOriginRef.current === 'covered';
       const element = elementRef.current;
       if (!element) {
         // Dormant layer (element not mounted): nothing to classify.
@@ -652,7 +760,9 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       // stacked child must not dismiss the parent when the child closes itself on click.
       const stackAtPress = activeStackRef.current;
       pressOriginRef.current =
-        !stackAtPress || isEffectiveTopAtPress(stackAtPress, layerId, event)
+        // The layer above may have closed on `pointerdown`; `mousedown` is still the same press.
+        !coveredAtPointerDown &&
+        (!stackAtPress || isEffectiveTopAtPress(stackAtPress, layerId, event))
           ? 'outside'
           : 'covered';
     };
@@ -677,6 +787,10 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       pressOriginRef.current = null;
     };
 
+    if (tracksOpeningGesture) {
+      addEventListener(target, 'pointerdown', endOpeningGesture, { capture: true, passive: true });
+      addEventListener(target, 'keydown', endOpeningGesture, { capture: true, passive: true });
+    }
     if (needsPressGuard) {
       addEventListener(target, 'pointerdown', handlePressStart, { capture: true, passive: true });
       addEventListener(target, 'mousedown', handlePressStart, { capture: true, passive: true });
@@ -700,6 +814,10 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     }
 
     return () => {
+      if (tracksOpeningGesture) {
+        removeEventListener(target, 'pointerdown', endOpeningGesture, true);
+        removeEventListener(target, 'keydown', endOpeningGesture, true);
+      }
       if (needsPressGuard) {
         removeEventListener(target, 'pointerdown', handlePressStart, true);
         removeEventListener(target, 'mousedown', handlePressStart, true);
@@ -750,6 +868,7 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
     const handleKeyDown = (event: Event) => {
       const keyboardEvent = event as KeyboardEvent;
       if (
+        event === openingEventRef.current ||
         keyboardEvent.key !== 'Escape' ||
         keyboardEvent.isComposing ||
         keyboardEvent.keyCode === 229
@@ -805,6 +924,14 @@ function useTouchOutsideCore<T extends Element = HTMLDivElement>(
       }
 
       if (!event.target || !isDomElement(event.target)) {
+        return;
+      }
+
+      // The focus that opened the layer, or the trigger taking focus from the opening press.
+      if (
+        event === openingEventRef.current ||
+        openingGestureRef.current?.path.includes(event.target)
+      ) {
         return;
       }
 

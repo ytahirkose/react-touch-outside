@@ -145,7 +145,7 @@ describe('review fixes: RTL scrollbar border, native mixed triggers, openingEven
     expect(onOuter).toHaveBeenCalledTimes(0);
   });
 
-  it('clears openingEventRef when disabled and after microtask so a reused event object dismisses', async () => {
+  it('clears openingEventRef when disabled and once the dispatch is over so a reused event object dismisses', async () => {
     const onOutside = vi.fn();
     function Controlled({ enabled }: { enabled: boolean }) {
       const { ref } = useTouchOutside<HTMLDivElement>(onOutside, { enabled, eventType: 'click' });
@@ -172,12 +172,12 @@ describe('review fixes: RTL scrollbar border, native mixed triggers, openingEven
       window.dispatchEvent(reused);
       expect(onOutside).toHaveBeenCalledTimes(1);
 
-      // Microtask clearing also releases openingEventRef even without disabling
+      // The next task also releases openingEventRef even without disabling
       rerender(<Controlled enabled={false} />);
       setWindowEvent(reused);
       rerender(<Controlled enabled={true} />);
       await act(async () => {
-        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
       });
       setWindowEvent(undefined);
       window.dispatchEvent(reused);

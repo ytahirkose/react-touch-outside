@@ -76,6 +76,7 @@ jobs:
           done
           node scripts/smoke-dist.cjs
           node scripts/check-prod-bundle.mjs
+          node scripts/smoke-browser.mjs
           npm pack --dry-run
 
       - name: Check package contents for local paths

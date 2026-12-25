@@ -1,6 +1,19 @@
 # Changelog
 
-## [Unreleased]
+## [1.8.7] - 2026-12-25
+
+### Fixed
+- **The click that opens a layer closed it again in real browsers (regression in 1.8.4).** With `enabled: open` and a trigger outside the layer that was not in `ignoreRefs`, the layer opened and closed on the same click. The 1.8.4 change forgot the opening event one microtask too early. jsdom does not run microtasks at that point, so the tests passed.
+- A layer opened on `pointerdown`, `mousedown`, `pointerup` or `focus` is no longer closed by the click that ends the same press. With `detectFocusOutside`, the focus that opened the layer no longer closes it.
+- A layer opened by an `Escape` key press (for example a "discard changes?" dialog) no longer closes on that same key press.
+- A layer shown again by React `<Activity>`, or opened from a button in the same open shadow root, no longer closes on the opening click.
+- One press closes at most one stacked layer. Before, a parent also closed when its child stayed in the DOM for an exit animation, or when the child used `pointerdown` or `mousedown`.
+- A click on a `<label>` outside the layer calls back once, not twice. A label inside the layer whose control is outside no longer closes it.
+- After a right-click inside the layer, activating an outside button with the keyboard closes the layer again.
+- React Native: Metro bundled both the ESM and the CJS build when an app imported this package and a library required it. `TouchOutsideProvider` was then invisible to the library's hooks. A `react-native` export condition now resolves both to one file.
+
+### Documentation
+- Shorter README. The guide now says that `ignoreRefs` and `ignoreSelector` targets count as inside, which is what the code always did.
 
 ## [1.8.6] - 2026-12-25
 

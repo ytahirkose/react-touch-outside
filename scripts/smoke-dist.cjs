@@ -27,6 +27,12 @@ async function main() {
     'CJS and ESM builds must share one defaultLayerStack'
   );
 
+  // Metro must load one file for `import` and `require`: the native provider and hooks talk through
+  // a React context, which two copies would not share. The condition has to come first.
+  const entry = require(path.join(root, 'package.json')).exports['.'];
+  assert.equal(Object.keys(entry)[0], 'react-native', '"react-native" must be the first condition');
+  assert.equal(entry['react-native'].default, './dist/index.cjs');
+
   const React = require('react');
   const { renderToString } = require('react-dom/server');
   const m = cjs;

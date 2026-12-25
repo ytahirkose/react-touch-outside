@@ -20,8 +20,7 @@ The GitHub settings below are what actually restrict publishing to `main`:
    - **Required reviewers:** at least one maintainer (every publish waits for approval).
 4. GitHub → Settings → Rules → **Rulesets → new tag ruleset** targeting `v*`: restrict creation,
    update and deletion to maintainers (bypass list = repository admins only).
-5. If an `NPM_TOKEN` secret exists, delete it once a trusted publish has succeeded (it is only a
-   fallback before step 1 and must be granular, publish-only and short-lived).
+5. If an `NPM_TOKEN` secret exists, delete it. The workflow does not use one.
 
 ## Release steps
 

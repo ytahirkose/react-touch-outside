@@ -1,6 +1,6 @@
 # react-touch-outside — Full Guide
 
-Complete documentation for `useTouchOutside`, `useDismissableLayer`, `TouchOutside`, `createLayerStack`, `defaultLayerStack`, Shadow DOM support, mobile dedupe, debouncing, and React Native integration.
+This guide covers every option and the less obvious behaviour. For a quick start, see the [README](https://github.com/ytahirkose/react-touch-outside#readme).
 
 - **[Live Interactive Demo →](https://ytahirkose.github.io/react-touch-outside/)**
 - **[NPM Package →](https://www.npmjs.com/package/react-touch-outside)**
@@ -11,7 +11,7 @@ Complete documentation for `useTouchOutside`, `useDismissableLayer`, `TouchOutsi
 
 ### `useTouchOutside(callback, options?)`
 
-Ideal when you want full control over DOM elements and reactive state:
+Use the hook when you render the element yourself:
 
 ```tsx
 import { useRef, useState } from 'react';
@@ -48,7 +48,7 @@ export function Dropdown() {
 
 ### `TouchOutside` Component
 
-Declarative wrapper supporting `as`, `className`, `style`, `wrapperProps`, and imperative `TouchOutsideRef`:
+Use the component when you want a wrapper element. It renders a `<div>` unless you pass `as`:
 
 ```tsx
 import { useRef, useState } from 'react';
@@ -110,7 +110,7 @@ All options above, plus `children`, `as` (default `'div'`; a component passed he
 
 ## Nested Layer Stack & `useDismissableLayer`
 
-For nested overlays such as **Modal -> Dropdown -> Tooltip**, pass `stack: true` (or a custom `createLayerStack()`) or use the `useDismissableLayer` convenience hook (which defaults `stack: true` and `enableEscape: true`):
+Use a stack when one overlay can open another, for example a dropdown inside a modal. Only the top layer reacts to a click or `Escape`. `useDismissableLayer` turns on `stack` and `enableEscape` for you. With `useTouchOutside`, pass `stack: true` or your own `createLayerStack()`:
 
 ```tsx
 import { useRef, useState } from 'react';
@@ -150,6 +150,9 @@ export function ModalWithDropdown() {
 > example an always-enabled hook whose popover is closed) is skipped when deciding the top layer,
 > so it never blocks its parent (since 1.7.0). Passing `enabled: open` is still recommended.
 
+> **One press, one layer:** if the top layer closes during a press (on `pointerdown`, or because
+> an item in it was clicked), the click that ends that press does not also close the layer below.
+
 > **Order:** layers that open in the same commit are stacked in render order — a child (even a
 > portaled one) is above its parent (since 1.8.0). Layers opened later go on top.
 
@@ -179,22 +182,24 @@ export function ModalWithDropdown() {
 
 ---
 
-## Mobile Deduplication & Performance
+## Events and Edge Cases
 
+- **Opening the layer:** the event that opens a layer never dismisses it. The same goes for the rest of that gesture, so you can open on `click`, `pointerdown`, `mousedown` or `focus`. For a press or focus this needs React to render during the event. If it renders later (in a transition, after a timer, or on React 17 and older), add the trigger to `ignoreRefs`.
+- **Labels:** the browser repeats a click on a `<label>` on its form control. The pair counts as one click.
 - **Mobile taps in `'click'` mode:** When `'click'` is requested (without explicit `'touchstart'`/`'touchend'`), `useTouchOutside` also tracks touches passively: `touchstart` only records the start point and the interaction is evaluated on `touchend` if the finger moved less than `tapMoveThreshold` (default `TAP_MOVE_THRESHOLD_PX`, 10px) and the touch was not cancelled or multi-finger. A touch that starts a scroll outside therefore no longer dismisses. The synthetic `'click'` that follows a handled tap within `500ms` is ignored, so handlers fire once (also on iOS, where `click` is not fired on non-interactive elements).
 - **Compatibility mouse events:** after a handled touch, the `mousedown` / `mouseup` / `click` that mobile browsers synthesize are swallowed once each (same inside/outside side, within `500ms`), so the classic `eventType: ['mousedown', 'touchstart']` fires once per tap (since 1.7.0). This also applies across a layer stack, so the synthetic event cannot dismiss the next layer.
 - **Scrollbars:** presses on a scrollbar never count as outside (`excludeScrollbar`, default `true`). Only relevant for `pointerdown` / `mousedown` / `mouseup` / `click`. The page scrollbar is detected in viewport coordinates; overlay scrollbars (macOS, mobile) are drawn over content and cannot be detected.
 - **Detached targets:** if the click target was removed from the document while the event was dispatched, the decision uses where the press started: a press that began inside (e.g. a portaled `branchRefs` submenu item that unmounts itself) or a keyboard-activated click is skipped; a press that began outside (e.g. a "delete row" button that removes itself) dismisses (since 1.8.0). Only real pointer clicks (`event.detail > 0`) whose press started at most 2 s earlier use the press origin.
 - **Explicit `'touchstart'`:** Passing `eventType: 'touchstart'` (or `['click', 'touchstart']`) keeps the immediate dismiss-on-touch-start behaviour.
 - **Layer stack & other listeners:** With `stack`, only the top layer handles an outside event (tracked per event), but the event is **not** stopped — other `window`/`document` listeners still receive it. Use `stopPropagation: true` if you want to stop it.
-- **Zero Listener Churn:** Inline `callback`, `onOutside`, `onInside`, `ignoreRefs`, `ignoreSelector`, and `ignoreEvents` are stored in refs so `window` listeners are never torn down and re-attached across re-renders.
-- **Debouncing:** Passing `debounceMs` debounces outside events and automatically calls `.cancel()` on unmount or when `enabled` changes.
+- **Inline options are fine:** you do not need `useCallback` or `useMemo`. New callbacks, refs and predicates on each render do not re-attach the listeners.
+- **Debouncing:** `debounceMs` delays the callback. A pending call is cancelled on unmount or when `enabled` changes.
 
 ---
 
 ## Shadow DOM & Portals
 
-`containsElement` and `isTargetIgnored` inspect `event.composedPath()` before falling back to `element.contains(target)`. Clicks inside open Shadow Roots nested within the monitored element (or inside ignored selectors across Shadow boundaries) are accurately recognized.
+Clicks inside an open shadow root count as inside when the shadow host is inside the element. `ignoreRefs`, `ignoreSelector` and branches work across open shadow roots too.
 
 **Closed shadow roots are not supported for the monitored element itself.** The listeners live on `window` / `document`, where an event from inside a closed root is retargeted to the shadow host and `composedPath()` stops at the host, so a press or focus *inside* a layer rendered within a closed root looks like an outside one. Render the layer into an open root (`attachShadow({ mode: 'open' })`), or pass a ref to the shadow **host** element instead (everything inside the closed root then counts as inside).
 
@@ -211,7 +216,7 @@ function FramePopover({ onClose }: { onClose: () => void }) {
 // parent: {open && createPortal(<FramePopover onClose={close} />, frameDocument.body)}
 ```
 
-For portaled parts of the same layer (submenus, popovers, datepicker panels) mounted under `document.body`, pass their ref via `branchRefs` or put `data-touch-outside-branch` (`BRANCH_ATTRIBUTE`) on the portal root: they count as **inside** (`onInside` fires). For unrelated floating UI that should simply not dismiss the layer (toasts, snackbars), use `ignoreRefs` or `ignoreSelector="[data-outside-ignore]"`: they count as neither inside nor outside.
+For portaled parts of the same layer (submenus, popovers, datepicker panels) mounted under `document.body`, pass their ref via `branchRefs` or put `data-touch-outside-branch` (`BRANCH_ATTRIBUTE`) on the portal root: they count as **inside** (`onInside` fires). For unrelated floating UI that should not dismiss the layer (toasts, snackbars), use `ignoreRefs` or `ignoreSelector: '[data-outside-ignore]'`. Clicks on them also count as inside, so `onInside` fires. To skip an event completely, return `true` from `ignoreEvents`.
 
 ---
 
@@ -283,7 +288,8 @@ useDismissableLayer(refs.floating, close, { enabled: open, ignoreRefs: [refs.dom
 
 | Symptom | Cause / fix |
 | --- | --- |
-| Closes immediately when the trigger button is clicked | Pass `enabled: open` (≥1.8.3 then ignores the click that opened the layer). Add the trigger to `ignoreRefs` when it toggles the layer, when the hook is always enabled, or inside a shadow root. |
+| Closes immediately when the trigger button is clicked | Pass `enabled: open`, and do not use 1.8.4 to 1.8.6, which had a bug here. Add the trigger to `ignoreRefs` when it toggles the layer or when the hook is always enabled. |
+| Outside clicks are missed in one part of the page | A handler there calls `stopPropagation()`. Pass `capture: true`. |
 | Portaled submenu click closes the parent menu | Add the portal ref to `branchRefs`, or put `data-touch-outside-branch` on the portal root. |
 | Parent overlay ignores outside clicks while a child is open | Both use `stack`; only the top layer dismisses. Close the child first, or give the child `enabled: open`. |
 | Fires twice on mobile | Use the default `'click'` mode, or upgrade to ≥1.7.0 for `['mousedown', 'touchstart']`. |
@@ -350,6 +356,8 @@ Notes:
   ordered parent → child). DOM-only options (`ignoreRefs`, `ignoreSelector`, `capture`,
   `stopPropagation`, `detectEscapeKey`, `detectIframe`, `tapMoveThreshold` — use the
   provider's) have no effect on native.
+- To exclude a button that toggles the layer, spread the same `touchProps` on it:
+  `<Pressable {...touchProps} onPress={toggle}>`. `ignoreRefs` does not work on native.
 - Without a provider (or without `as` on `TouchOutsideNative`) nothing is detected and a
   development warning is logged.
 - On the web (including react-native-web) `TouchOutsideNative` renders `as` (default `'div'`)
@@ -360,8 +368,8 @@ Notes:
 
 ## SSR & Bundle Size
 
-- **SSR Safe:** Guards `window`, `document`, and `navigator` cleanly (`renderToString` works without side effects).
+- **SSR:** nothing touches the DOM during server rendering.
 - **RSC Compatible:** Built bundles carry the `"use client";` directive.
-- **Bundle Size:** ~7.5 KB gzipped in a production bundle (whole package incl. React Native provider; development warnings are stripped when `process.env.NODE_ENV` is `'production'`); the published `dist/index.js` is ~8.4 KB gzipped / ~23.8 KB minified — tree-shakeable (`sideEffects: false`), 0 dependencies.
+- **Bundle Size:** ~8.1 KB gzipped in a production bundle (whole package incl. React Native provider; development warnings are stripped when `process.env.NODE_ENV` is `'production'`); the published `dist/index.js` is ~9.0 KB gzipped / ~25.7 KB minified — tree-shakeable (`sideEffects: false`), 0 dependencies.
 - **One shared stack per page:** the ESM and CJS builds (and other installed or separately bundled 1.8+ copies, e.g. micro-frontends) share `defaultLayerStack` (`stack: true`) through a versioned `globalThis` registry, so mixed module formats still coordinate. To keep one app's layers independent of another's, give it its own `createLayerStack()`.
 - **React:** `>=16.8` (hooks; CI smoke-tests 16.8 and 17, full tests on 18 and 19). **Node:** `>=18` for SSR (CI tests Node 22, 24 and 26 and smoke-tests the build on end-of-life Node 18 and 20). The build uses `React.createElement` only (no `react/jsx-runtime`), and public types avoid `React.JSX`, so older `@types/react` work too.
